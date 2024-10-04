@@ -4,7 +4,6 @@ import numpy as np
 import matplotlib
 from pathlib import Path
 from nuscenes.eval.detection.utils import category_to_detection_name
-from scipy.spatial.transform import Rotation as R
 
 def get_blueprint(nusc: nuscenes.NuScenes, scene_name: str) -> rr.blueprint.Blueprint:
     camera_sensor_names = set()
@@ -55,6 +54,8 @@ def log_nu_scene(nusc: nuscenes.NuScenes, scene_name: str) -> None:
                 log_lidar(sample_data, nusc)
             elif sample_data["sensor_modality"] == "camera":
                 log_camera(sample_data, nusc)
+
+        log_annotations(sample, nusc)
 
         current_sample_token = sample["next"]
             
@@ -123,4 +124,37 @@ def log_camera(sample_data: dict, nusc: nuscenes.NuScenes) -> None:
     sensor_name = sample_data["channel"]
     rr.set_time_seconds("timestamp", sample_data["timestamp"] * 1e-6)
     data_file_path = Path(nusc.dataroot) / sample_data["filename"]
-    rr.log(f"world/ego_vehicle/{sensor_name}/img", rr.EncodedImage(path=data_file_path))
+    if data_file_path.exists():
+        rr.log(f"world/ego_vehicle/{sensor_name}/img", rr.EncodedImage(path=data_file_path))
+
+def log_annotations(sample: dict, nusc: nuscenes.NuScenes) -> None:
+    ann_tokens = sample["anns"]
+    sizes = []
+    centers = []
+    quaternions = []
+    class_ids = []
+    label_to_id = {}
+    for ann_token in ann_tokens:
+        ann = nusc.get("sample_annotation", ann_token)
+        class_name =  category_to_detection_name(ann["category_name"])
+        if class_name not in label_to_id.keys():
+            label_to_id[class_name] = len(label_to_id)
+        class_ids.append(label_to_id[class_name])
+        rotation_xyzw = np.roll(ann["rotation"], shift=-1)  # go from wxyz to xyzw
+        width, length, height = ann["size"]
+        sizes.append((length, width, height))  # x, y, z sizes
+        centers.append(ann["translation"])
+        quaternions.append(rr.Quaternion(xyzw=rotation_xyzw))
+
+    rr.set_time_seconds("timestamp", sample["timestamp"] * 1e-6)
+    rr.log(
+        "world/lidar_pred_labels",
+        rr.Boxes3D(
+            sizes=sizes,
+            centers=centers,
+            quaternions=quaternions,
+            class_ids=class_ids,
+            fill_mode=rr.components.FillMode.Solid,
+
+        ),
+    )

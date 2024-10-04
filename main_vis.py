@@ -6,13 +6,15 @@ import nusc_rr_plot
 def main():
     parser = ArgumentParser(description='Scene visualization')
     parser.add_argument('--data_root', type=str, required=True, help='Dataset to visualize')
+    parser.add_argument('--scene', type=str, required=True, help='Scene to visualize')
+    parser.add_argument('--dataset_version', type=str, default='v1.0-trainval', help='Output directory')
 
     rr.script_add_args(parser)
     args = parser.parse_args()
-
     dataset_root = args.data_root
-    dataset_version = 'v1.0-test'
-    scene = 'muenchen_bag'
+    scene = args.scene
+    dataset_version = args.dataset_version
+
     nusc = nuscenes.NuScenes(version=dataset_version, dataroot=dataset_root, verbose=True)
     
     blueprint = nusc_rr_plot.get_blueprint(nusc, scene)
