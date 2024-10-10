@@ -6,13 +6,16 @@ from pathlib import Path
 from nuscenes.eval.detection.utils import category_to_detection_name
 import logging
 from tqdm import tqdm
+from src.camera_inference import CameraInference
+from scipy.spatial.transform import Rotation
 
 logging.basicConfig(level=logging.INFO)
 
 
 class NuscenesVisualizer:
-    def __init__(self, nusc: nuscenes.NuScenes):
+    def __init__(self, nusc: nuscenes.NuScenes, camera_inference: CameraInference):
         self.nusc = nusc
+        self.camera_inference = camera_inference
 
     def get_blueprint(self) -> rr.blueprint.Blueprint:
         camera_sensor_names = set()
@@ -46,7 +49,7 @@ class NuscenesVisualizer:
         )
         return blueprint
 
-    def log_scene(self, scene_name: str, camera_onnx: str) -> None:
+    def log_scene(self, scene_name: str) -> None:
         logging.info(f"Logging scene {scene_name}")
         first_sample_token: str = self.nusc.scene[0]["first_sample_token"]
 
@@ -70,6 +73,10 @@ class NuscenesVisualizer:
         logging.info("Logging annotations")
         class_to_id = self._log_annotations(annotations)
 
+        if self.camera_inference is not None:
+            logging.info("Running camera inference")
+            self._camera_onnx_predict(class_to_id, sensors)
+
     def _collect_sample_data(self, first_sample_token: str) -> tuple[dict[float, list[str]], dict[tuple[str, str], list[str]]]:
         annotations: dict[float, list[str]] = {}
         sensors: dict[tuple[str, str], list[str]] = {}
@@ -91,6 +98,8 @@ class NuscenesVisualizer:
             for ann in sample["anns"]:
                 annotations[sample["timestamp"]].append(ann)
             current_sample_token = sample["next"]
+        
+        annotations = {timestamp: tokens for timestamp, tokens in annotations.items() if len(tokens) > 0}
 
         return annotations, sensors
 
@@ -229,6 +238,64 @@ class NuscenesVisualizer:
                     fill_mode=rr.components.FillMode.Solid,
                 ),
             )
+        return class_to_id
 
-    def _camera_onnx_predict(self, camera_onnx: str, class_to_id: dict[str, int], sensors: dict[tuple[str, str], list[str]]) -> None:
-        pass
+    def _camera_onnx_predict(self, class_to_id: dict[str, int], sensors: dict[tuple[str, str], list[str]]) -> None:
+        class_to_id = {class_name.lower().strip(): class_id for class_name, class_id in class_to_id.items()}
+
+        sample_data_tokens = []
+        for sensor_name, sensor_modality in sensors.keys():
+            if sensor_modality == "camera":
+                sample_data_tokens.extend(sensors[(sensor_name, sensor_modality)])
+        
+        for sample_data_token in tqdm(sample_data_tokens):
+            sample_data = self.nusc.get("sample_data", sample_data_token)
+            sensor_name = sample_data["channel"]
+            data_file_path = Path(self.nusc.dataroot) / sample_data["filename"]
+            intrinsics = self.nusc.get("calibrated_sensor", sample_data["calibrated_sensor_token"])["camera_intrinsic"]
+            intrinsics = np.hstack((intrinsics, np.zeros((3, 1))))
+            dets = self.camera_inference.predict(data_file_path, intrinsics)
+            rotation_correction_matrix = self._get_rotation_correction_matrix(sample_data)
+
+            sizes = []
+            centers = []
+            quaternions = []
+            class_ids = []
+
+            for det in dets:
+                rotation_matrix = Rotation.from_euler("y", det["ry"], degrees=False).as_matrix()
+                rotation_matrix = rotation_correction_matrix @ rotation_matrix
+                rotation_xyzw = Rotation.from_matrix(rotation_matrix).as_quat()[0]
+
+                cls_id = det["cls_id"]
+                if self.camera_inference.class_names[cls_id].lower() in class_to_id.keys():
+                    cls_id = class_to_id[self.camera_inference.class_names[cls_id].lower()]
+                else:
+                    cls_id = len(class_ids) + cls_id
+
+                class_ids.append(cls_id)
+                quaternions.append(rr.Quaternion(xyzw=rotation_xyzw))
+                sizes.append([det["dimension"][2], det["dimension"][0], det["dimension"][1]])
+                centers.append([det["location"][0], det["location"][1] - det["dimension"][0]/2, det["location"][2]])
+            
+            rr.set_time_seconds("timestamp", sample_data["timestamp"])
+            rr.log(
+                f"world/ego_vehicle/{sensor_name}/predictions",
+                rr.Boxes3D(
+                    sizes=sizes,
+                    centers=centers,
+                    quaternions=quaternions,
+                    class_ids=class_ids,
+                    fill_mode=rr.components.FillMode.DenseWireframe)
+            )
+
+    def _get_rotation_correction_matrix(self, sample_data: dict) -> np.ndarray:
+        calibrated_sensor = self.nusc.get("calibrated_sensor", sample_data["calibrated_sensor_token"])
+        extrinsics = np.eye(4)
+        extrinsics[:3, :3] = Rotation.from_quat(calibrated_sensor["rotation"], scalar_first=True).as_matrix()
+        extrinsics[:3, 3] = calibrated_sensor["translation"]
+        z_vector_world = extrinsics[:3, 2]
+        norm = np.linalg.norm(z_vector_world)
+        rot_x = -np.arcsin(z_vector_world[2] / norm)
+        bbox_rotation_correction = Rotation.from_euler("x", rot_x).as_matrix()
+        return bbox_rotation_correction,

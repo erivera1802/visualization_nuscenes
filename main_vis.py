@@ -2,12 +2,15 @@ from argparse import ArgumentParser
 from nuscenes import nuscenes
 import rerun as rr
 from src.visualization import NuscenesVisualizer
+from src.camera_inference import CameraInference
 
 def main():
     parser = ArgumentParser(description='Scene visualization')
     parser.add_argument('--data_root', type=str, required=True, help='Dataset to visualize')
     parser.add_argument('--scene', type=str, required=True, help='Scene to visualize')
     parser.add_argument('--dataset_version', type=str, default='v1.0-trainval', help='Output directory')
+    parser.add_argument('--camera_onnx', type=str, help='Path to camera onnx model')
+    parser.add_argument('--threshold', type=float, default=0.2, help='Threshold for object detection')
 
     rr.script_add_args(parser)
     args = parser.parse_args()
@@ -16,11 +19,16 @@ def main():
     dataset_version = args.dataset_version
 
     nusc = nuscenes.NuScenes(version=dataset_version, dataroot=dataset_root, verbose=True)
-    nusc_vis = NuscenesVisualizer(nusc)
+
+    camera_inference = None
+    if args.camera_onnx is not None:
+        camera_inference = CameraInference(args.camera_onnx, args.threshold)
+
+    nusc_vis = NuscenesVisualizer(nusc, camera_inference)
 
     rr.script_setup(args, "rerun_nusc_visualization", default_blueprint=nusc_vis.get_blueprint())
 
-    nusc_vis.log_scene(scene, args.camera_onnx)
+    nusc_vis.log_scene(scene)
 
     rr.script_teardown(args)
 
