@@ -1,0 +1,234 @@
+import rerun as rr
+from nuscenes import nuscenes
+import numpy as np
+import matplotlib
+from pathlib import Path
+from nuscenes.eval.detection.utils import category_to_detection_name
+import logging
+from tqdm import tqdm
+
+logging.basicConfig(level=logging.INFO)
+
+
+class NuscenesVisualizer:
+    def __init__(self, nusc: nuscenes.NuScenes):
+        self.nusc = nusc
+
+    def get_blueprint(self) -> rr.blueprint.Blueprint:
+        camera_sensor_names = set()
+
+        scene = self.nusc.scene[0]
+        first_sample = self.nusc.get("sample", scene["first_sample_token"])
+        for sample_data_token in first_sample["data"].values():
+            sample_data = self.nusc.get("sample_data", sample_data_token)
+            if sample_data["sensor_modality"] == "camera":
+                camera_sensor_names.add(sample_data["channel"])
+
+        sensor_space_views = [
+            rr.blueprint.Spatial2DView(
+                name=f"{sensor_name}",
+                origin=f"world/ego_vehicle/{sensor_name}/img",
+            )
+            for sensor_name in camera_sensor_names
+        ]
+        blueprint = rr.blueprint.Vertical(
+            rr.blueprint.Spatial3DView(
+                name="3D",
+                origin="world",
+                # Default for `ImagePlaneDistance` so that the pinhole frustum visualizations don't take up too much space.
+                defaults=[rr.components.ImagePlaneDistance(4.0)],
+                # Transform arrows for the vehicle shouldn't be too long.
+                overrides={
+                    "world/ego_vehicle": [rr.components.AxisLength(5.0)]},
+            ),
+            rr.blueprint.Grid(*sensor_space_views),
+            row_shares=[4, 2],
+        )
+        return blueprint
+
+    def log_scene(self, scene_name: str, camera_onnx: str) -> None:
+        logging.info(f"Logging scene {scene_name}")
+        first_sample_token: str = self.nusc.scene[0]["first_sample_token"]
+
+        logging.info("Collecting sample data")
+        annotations: dict[float, list[str]]
+        sensors: dict[tuple[str, str], list[str]]
+        annotations, sensors = self._collect_sample_data(first_sample_token)
+
+        logging.info("Checking sample data")
+        sensors = self._check_sample_data(sensors)
+
+        logging.info("Logging sensor calibration")
+        self._log_sensor_calibration(sensors)
+
+        logging.info("Logging LIDAR pointcloud")
+        self._log_lidar(sensors)
+
+        logging.info("Logging camera images")
+        self._log_camera(sensors)
+
+        logging.info("Logging annotations")
+        class_to_id = self._log_annotations(annotations)
+
+    def _collect_sample_data(self, first_sample_token: str) -> tuple[dict[float, list[str]], dict[tuple[str, str], list[str]]]:
+        annotations: dict[float, list[str]] = {}
+        sensors: dict[tuple[str, str], list[str]] = {}
+        current_sample_token = first_sample_token
+        while current_sample_token != "":
+            sample = self.nusc.get("sample", current_sample_token)
+            for sample_data_token in sample["data"].values():
+                sample_data = self.nusc.get("sample_data", sample_data_token)
+                sensor_name = sample_data["channel"]
+                sensor_modality = sample_data["sensor_modality"]
+                if sensor_modality not in ["lidar", "camera"]:
+                    continue
+                if (sensor_name, sensor_modality) not in sensors:
+                    sensors[(sensor_name, sensor_modality)] = []
+                sensors[(sensor_name, sensor_modality)
+                        ].append(sample_data_token)
+            if sample["timestamp"] not in annotations:
+                annotations[sample["timestamp"]] = []
+            for ann in sample["anns"]:
+                annotations[sample["timestamp"]].append(ann)
+            current_sample_token = sample["next"]
+
+        return annotations, sensors
+
+    def _check_sample_data(self, sensors: dict[tuple[str, str], list[str]]) -> dict[tuple[str, str], list[str]]:
+        sensors_checked = {}
+
+        samples = []
+        for sensor_name, sensor_modality in sensors.keys():
+            samples.extend(sensors[(sensor_name, sensor_modality)])
+
+        for sample_data_token in tqdm(samples):
+            sample_data = self.nusc.get("sample_data", sample_data_token)
+            data_file_path = Path(self.nusc.dataroot) / sample_data["filename"]
+            if not data_file_path.exists():
+                continue
+            if (sample_data["channel"], sample_data["sensor_modality"]) not in sensors_checked:
+                sensors_checked[(sample_data["channel"],
+                                 sample_data["sensor_modality"])] = []
+            sensors_checked[(sample_data["channel"], sample_data["sensor_modality"])].append(
+                sample_data_token)
+
+        for sensor_name, sensor_modality in sensors.keys():
+            if (sensor_name, sensor_modality) not in sensors_checked:
+                logging.warning(
+                    f"Sensor {sensor_name} of modality {sensor_modality} has no data")
+                continue
+            if len(sensors[(sensor_name, sensor_modality)]) != len(sensors_checked[(sensor_name, sensor_modality)]):
+                logging.warning(
+                    f"Sensor {sensor_name} has {len(sensors[(sensor_name, sensor_modality)]) - len(sensors_checked[(sensor_name, sensor_modality)])} missing data files")
+
+        return sensors
+
+    def _log_sensor_calibration(self, sensors: dict[tuple[str, str], list[str]]) -> None:
+        for (sensor_name, sensor_modality) in sensors.keys():
+            sample_data_token = sensors[(sensor_name, sensor_modality)][0]
+            sample_data = self.nusc.get("sample_data", sample_data_token)
+            calibrated_sensor_token = sample_data["calibrated_sensor_token"]
+            calibrated_sensor = self.nusc.get(
+                "calibrated_sensor", calibrated_sensor_token)
+            rotation_xyzw = np.roll(calibrated_sensor["rotation"], shift=-1)
+            rr.log(
+                f"world/ego_vehicle/{sensor_name}",
+                rr.Transform3D(
+                    translation=calibrated_sensor["translation"],
+                    rotation=rr.Quaternion(xyzw=rotation_xyzw),
+                    from_parent=False,
+                ),
+                static=True,
+            )
+            if len(calibrated_sensor["camera_intrinsic"]) != 0:
+                rr.log(
+                    f"world/ego_vehicle/{sensor_name}/img",
+                    rr.Pinhole(
+                        image_from_camera=calibrated_sensor["camera_intrinsic"],
+                        width=sample_data["width"],
+                        height=sample_data["height"],
+                    ),
+                    static=True,
+                )
+            if sensor_modality == "lidar":
+                ego_pose = self.nusc.get(
+                    "ego_pose", sample_data["ego_pose_token"])
+                rotation_xyzw = np.roll(ego_pose["rotation"], shift=-1)
+                rr.set_time_seconds("timestamp", sample_data["timestamp"])
+                rr.log(
+                    "world/ego_vehicle",
+                    rr.Transform3D(
+                        translation=ego_pose["translation"],
+                        rotation=rr.Quaternion(xyzw=rotation_xyzw),
+                        from_parent=False,
+                    )
+                )
+
+    def _log_lidar(self, sensors: dict[tuple[str, str], list[str]]) -> None:
+        samples = []
+        for sensor_name, sensor_modality in sensors.keys():
+            if sensor_modality == "lidar":
+                samples.extend(sensors[(sensor_name, sensor_modality)])
+
+        cmap = matplotlib.colormaps["turbo_r"]
+        norm = matplotlib.colors.Normalize(
+            vmin=3.0,
+            vmax=75.0,
+        )
+        for sample_data_token in tqdm(samples):
+            sample_data = self.nusc.get("sample_data", sample_data_token)
+            sensor_name = sample_data["channel"]
+            data_file_path = Path(self.nusc.dataroot) / sample_data["filename"]
+            pointcloud = nuscenes.LidarPointCloud.from_file(
+                str(data_file_path))
+            points = pointcloud.points[:3].T
+            point_distances = np.linalg.norm(points, axis=1)
+            point_colors = cmap(norm(point_distances))
+            rr.set_time_seconds("timestamp", sample_data["timestamp"])
+            rr.log(f"world/ego_vehicle/{sensor_name}",
+                   rr.Points3D(points, colors=point_colors))
+
+    def _log_camera(self, sensors: dict[tuple[str, str], list[str]]) -> None:
+        samples = []
+        for sensor_name, sensor_modality in sensors.keys():
+            if sensor_modality == "camera":
+                samples.extend(sensors[(sensor_name, sensor_modality)])
+        for sample_data_token in tqdm(samples):
+            sample_data = self.nusc.get("sample_data", sample_data_token)
+            sensor_name = sample_data["channel"]
+            data_file_path = Path(self.nusc.dataroot) / sample_data["filename"]
+            if data_file_path.exists():
+                rr.set_time_seconds("timestamp", sample_data["timestamp"])
+                rr.log(f"world/ego_vehicle/{sensor_name}/img",
+                       rr.EncodedImage(path=data_file_path))
+
+    def _log_annotations(self, annotations: dict[float, list[str]]) -> dict[str, int]:
+        class_to_id = {}
+        for timestamp, ann_tokens in tqdm(annotations.items()):
+            sizes = []
+            centers = []
+            quaternions = []
+            class_ids = []
+            for ann_token in ann_tokens:
+                ann = self.nusc.get("sample_annotation", ann_token)
+                class_name = category_to_detection_name(ann["category_name"])
+                if class_name not in class_to_id.keys():
+                    class_to_id[class_name] = len(class_to_id)
+                class_ids.append(class_to_id[class_name])
+                quaternions.append(rr.Quaternion(xyzw=np.roll(ann["rotation"], shift=-1)))
+                sizes.append(tuple(ann["size"]))
+                centers.append(ann["translation"])
+            rr.set_time_seconds("timestamp", timestamp)
+            rr.log(
+                "world/nu_annotations",
+                rr.Boxes3D(
+                    sizes=sizes,
+                    centers=centers,
+                    quaternions=quaternions,
+                    class_ids=class_ids,
+                    fill_mode=rr.components.FillMode.Solid,
+                ),
+            )
+
+    def _camera_onnx_predict(self, camera_onnx: str, class_to_id: dict[str, int], sensors: dict[tuple[str, str], list[str]]) -> None:
+        pass

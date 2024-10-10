@@ -1,7 +1,7 @@
 from argparse import ArgumentParser
 from nuscenes import nuscenes
 import rerun as rr
-import nusc_rr_plot
+from src.visualization import NuscenesVisualizer
 
 def main():
     parser = ArgumentParser(description='Scene visualization')
@@ -16,12 +16,11 @@ def main():
     dataset_version = args.dataset_version
 
     nusc = nuscenes.NuScenes(version=dataset_version, dataroot=dataset_root, verbose=True)
-    
-    blueprint = nusc_rr_plot.get_blueprint(nusc, scene)
+    nusc_vis = NuscenesVisualizer(nusc)
 
-    rr.script_setup(args, "rerun_nusc_visualization", default_blueprint=blueprint)
+    rr.script_setup(args, "rerun_nusc_visualization", default_blueprint=nusc_vis.get_blueprint())
 
-    nusc_rr_plot.log_nu_scene(nusc, scene)
+    nusc_vis.log_scene(scene, args.camera_onnx)
 
     rr.script_teardown(args)
 
