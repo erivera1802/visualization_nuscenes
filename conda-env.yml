@@ -2,7 +2,7 @@
 # conda activate edgar_vis
 # conda env update -f conda-env.yml --prune
 
-name: edgar_vis_test
+name: edgar_vis
 channels:
   - conda-forge
   - defaults
