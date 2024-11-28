@@ -3,7 +3,10 @@ The goal of this repo is to make the visualization of the perception data of EDG
 
 
 ## Installation
-Create a new conda environment and install all the dependencies by running `conda env create -f conda-env.yml`
+We use a modified version of the nuscenes-devkit, which you can download here: https://gitlab.lrz.de/av2.0/perception/nuscenes-devkit.
+1) Change the nuscenes-devkit path in the conda-env.yml file
+2) Create a new conda environment and install all the dependencies by running `conda env create -f conda-env.yml`
+3) Activate the environment
 
 ## Usage
 
