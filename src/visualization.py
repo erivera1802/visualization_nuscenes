@@ -8,7 +8,8 @@ import logging
 from tqdm import tqdm
 from src.camera_inference import CameraInference
 from scipy.spatial.transform import Rotation
-
+from pyquaternion import Quaternion
+import utm
 logging.basicConfig(level=logging.INFO)
 
 
@@ -175,6 +176,7 @@ class NuscenesVisualizer:
 
     def _log_lidar(self, sensors: dict[tuple[str, str], list[str]]) -> None:
         samples = []
+        ego_trajectory_lat_lon = []
         for sensor_name, sensor_modality in sensors.keys():
             if sensor_modality == "lidar":
                 samples.extend(sensors[(sensor_name, sensor_modality)])
@@ -184,19 +186,36 @@ class NuscenesVisualizer:
             vmin=3.0,
             vmax=75.0,
         )
+        norm_heigth = matplotlib.colors.Normalize(
+            vmin=0.0,
+            vmax=3.0,
+        )
         for sample_data_token in tqdm(samples):
             sample_data = self.nusc.get("sample_data", sample_data_token)
+
+            ego_pose = self.nusc.get(
+                    "ego_pose", sample_data["ego_pose_token"])
+            position_lat_lon = utm.to_latlon(ego_pose["translation"][0], ego_pose["translation"][1], 32, "N")
+            ego_trajectory_lat_lon.append(position_lat_lon)
             sensor_name = sample_data["channel"]
             data_file_path = Path(self.nusc.dataroot) / sample_data["filename"]
             pointcloud = nuscenes.LidarPointCloud.from_file(
                 str(data_file_path))
             points = pointcloud.points[:3].T
             point_distances = np.linalg.norm(points, axis=1)
-            point_colors = cmap(norm(point_distances))
+            point_heights = points[:, 2]
+            point_colors = cmap(norm_heigth(point_heights))
             rr.set_time_seconds("timestamp", sample_data["timestamp"])
             rr.log(f"world/ego_vehicle/{sensor_name}",
-                   rr.Points3D(points, colors=point_colors))
-
+                   rr.Points3D(points,radii=rr.Radius.ui_points(2.0), colors=(255,255,255)),
+                   )
+            rr.log(f"world/ego_vehicle/",
+                  rr.GeoPoints(lat_lon=position_lat_lon, radii=rr.Radius.ui_points(8.0), colors=0xFF0000FF),
+                   )
+            rr.log(
+            "world/ego_vehicle/trajectory",
+            rr.GeoLineStrings(lat_lon=ego_trajectory_lat_lon, radii=rr.Radius.ui_points(1.0), colors=0xFF0000FF),
+        )
     def _log_camera(self, sensors: dict[tuple[str, str], list[str]]) -> None:
         samples = []
         for sensor_name, sensor_modality in sensors.keys():
@@ -216,27 +235,35 @@ class NuscenesVisualizer:
         for timestamp, ann_tokens in tqdm(annotations.items()):
             sizes = []
             centers = []
+            colors=[]
             quaternions = []
             class_ids = []
             for ann_token in ann_tokens:
                 ann = self.nusc.get("sample_annotation", ann_token)
+                sample = self.nusc.get("sample", ann["sample_token"])
+                sample_data = self.nusc.get("sample_data", sample["data"]["LIDAR_TOP"])
+                ego_pose = self.nusc.get(
+                    "ego_pose", sample_data["ego_pose_token"])
                 class_name = category_to_detection_name(ann["category_name"])
                 if class_name not in class_to_id.keys():
                     class_to_id[class_name] = len(class_to_id)
                 class_ids.append(class_to_id[class_name])
-                quaternions.append(rr.Quaternion(xyzw=np.roll(ann["rotation"], shift=-1)))
-                sizes.append(tuple(ann["size"]))
-                centers.append(ann["translation"])
+                centerbox_in_ego , quatbox_in_ego = self.transform_to_ego(ann, ego_pose)
+                #quaternions.append(rr.Quaternion(xyzw=np.roll(ann["rotation"], shift=-1)))
+                quaternions.append(rr.Quaternion(xyzw=np.roll(quatbox_in_ego.elements,-1)))
+                sizes.append(tuple([ann["size"][1],ann["size"][0],ann["size"][2]]))
+                centers.append(list(centerbox_in_ego))
+                colors.append((100,255,0))
             rr.set_time_seconds("timestamp", timestamp)
             rr.log(
-                "world/nu_annotations",
+                "world/ego_vehicle/nu_annotations",
                 rr.Boxes3D(
                     sizes=sizes,
                     centers=centers,
                     quaternions=quaternions,
                     class_ids=class_ids,
-                    fill_mode=rr.components.FillMode.Solid,
-                ),
+                    fill_mode=rr.components.FillMode.MajorWireframe,
+                    colors=colors)
             )
         return class_to_id
 
@@ -299,3 +326,28 @@ class NuscenesVisualizer:
         rot_x = -np.arcsin(z_vector_world[2] / norm)
         bbox_rotation_correction = Rotation.from_euler("x", rot_x).as_matrix()
         return bbox_rotation_correction,
+
+    def transform_to_ego(self,annotation, ego_pose_record):
+        """
+        Transform a box from the global coordinate system to the ego vehicle coordinate system.
+
+        Parameters
+        ----------
+        annotation : dict
+            The annotation of the box, containing the keys 'translation' and 'rotation'.
+        ego_pose_record : dict
+            The ego pose, containing the keys 'translation' and 'rotation'.
+
+        Returns
+        -------
+        center_in_ego : numpy array
+            The center of the box in the ego vehicle coordinate system.
+        quat_in_ego : pyquaternion.Quaternion
+            The rotation of the box in the ego vehicle coordinate system.
+        """
+
+        ego_quat = Quaternion(ego_pose_record['rotation'])
+        center_in_ego = np.array(annotation['translation']) - np.array(ego_pose_record['translation'])
+        center_in_ego = np.dot(ego_quat.rotation_matrix.T, center_in_ego)
+        quat_in_ego = Quaternion(ego_pose_record['rotation']).inverse*Quaternion(annotation['rotation'])
+        return center_in_ego, quat_in_ego
