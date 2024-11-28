@@ -1,0 +1,21 @@
+services:
+  edgar2nuscenes:
+    build: .
+    image: rerun-nuscenes
+    container_name: rerun-nuscenes-container
+    #network_mode: host
+    privileged: true
+    volumes:
+      - ${HOST_NUSCENES_PATH}:/app/data
+      #- ${EDGARSCENES_PATH}:/app/nuscenes-devkit
+      - /tmp/.X11-unix:/tmp/.X11-unix
+    environment:
+      - SCENE_NAME=${SCENE_NAME}
+      - DISPLAY=${DISPLAY}
+      - DATASET_VERSION=${DATASET_VERSION}
+    ports:
+     - "9876:9876"
+    #command: >
+    #         bash -c "python3 main_vis.py --data_root data/${SCENE_NAME} --dataset_version ${DATASET_VERSION} --scene ${SCENE_NAME}"
+    command: tail -F anything
+    
