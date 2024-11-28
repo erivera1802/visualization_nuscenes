@@ -4,6 +4,7 @@ import numpy as np
 import matplotlib
 from pathlib import Path
 from nuscenes.eval.detection.utils import category_to_detection_name
+from nuscenes.utils.geometry_utils import points_in_box
 import logging
 from tqdm import tqdm
 from src.camera_inference import CameraInference
@@ -192,7 +193,8 @@ class NuscenesVisualizer:
         )
         for sample_data_token in tqdm(samples):
             sample_data = self.nusc.get("sample_data", sample_data_token)
-
+            sample = self.nusc.get("sample", sample_data["sample_token"])
+            annotations = [self.nusc.get("sample_annotation", ann_token) for ann_token in sample["anns"]]
             ego_pose = self.nusc.get(
                     "ego_pose", sample_data["ego_pose_token"])
             position_lat_lon = utm.to_latlon(ego_pose["translation"][0], ego_pose["translation"][1], 32, "N")
@@ -202,6 +204,29 @@ class NuscenesVisualizer:
             pointcloud = nuscenes.LidarPointCloud.from_file(
                 str(data_file_path))
             points = pointcloud.points[:3].T
+            points_in_boxes = []
+            for ann in annotations:
+                box_center, box_quat = self.transform_to_ego(ann, ego_pose)
+                box_size = ann["size"]
+                box = nuscenes.Box(center=box_center, size=ann["size"], orientation=box_quat)
+                in_box = points_in_box(box, np.array(points).T)
+                # box_corners = np.array([
+                #     [box_size[0] / 2, box_size[1] / 2, box_size[2] / 2],
+                #     [box_size[0] / 2, box_size[1] / 2, -box_size[2] / 2],
+                #     [box_size[0] / 2, -box_size[1] / 2, box_size[2] / 2],
+                #     [box_size[0] / 2, -box_size[1] / 2, -box_size[2] / 2],
+                #     [-box_size[0] / 2, box_size[1] / 2, box_size[2] / 2],
+                #     [-box_size[0] / 2, box_size[1] / 2, -box_size[2] / 2],
+                #     [-box_size[0] / 2, -box_size[1] / 2, box_size[2] / 2],
+                #     [-box_size[0] / 2, -box_size[1] / 2, -box_size[2] / 2],
+                # ])
+                # box_corners = np.dot(box_quat.rotation_matrix, box_corners.T).T + box_center
+                # in_box = np.all(np.logical_and(
+                #     np.min(box_corners, axis=0) <= points,
+                #     points <= np.max(box_corners, axis=0)
+                # ), axis=1)
+                points_in_boxes.append(points[in_box])
+            points_masked = np.concatenate(points_in_boxes, axis=0) if points_in_boxes else np.empty((0, 3))
             point_distances = np.linalg.norm(points, axis=1)
             point_heights = points[:, 2]
             point_colors = cmap(norm_heigth(point_heights))
@@ -216,7 +241,10 @@ class NuscenesVisualizer:
             #     )
             # )
             rr.log(f"world/ego_vehicle/{sensor_name}",
-                   rr.Points3D(points,radii=rr.Radius.ui_points(2.0), colors=(255,255,255)),
+                   rr.Points3D(points,radii=rr.Radius.ui_points(1.0), colors=(255,255,255)),
+                   )
+            rr.log(f"world/ego_vehicle/{sensor_name}/objects",
+                   rr.Points3D(points_masked,radii=rr.Radius.ui_points(2.0), colors=(0,76,153)),
                    )
             rr.log(f"world/ego_vehicle/",
                   rr.GeoPoints(lat_lon=position_lat_lon, radii=rr.Radius.ui_points(8.0), colors=0xFF0000FF),
