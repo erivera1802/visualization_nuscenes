@@ -4,7 +4,6 @@ import numpy as np
 import matplotlib
 from pathlib import Path
 from nuscenes.eval.detection.utils import category_to_detection_name
-from nuscenes.utils.geometry_utils import points_in_box
 import logging
 from tqdm import tqdm
 from src.camera_inference import CameraInference
@@ -13,12 +12,15 @@ from pyquaternion import Quaternion
 from nuscenes.utils.color_map import get_colormap
 import utm
 logging.basicConfig(level=logging.INFO)
-classes = ["movable_object.pushable_pullable","Barrier", "Traffic_Cone", "Construction_Barrier", "Construction_Vehicle", "Truck", "Bus", "Trailer", "Car", "Pedestrian", "Motorcycle", "Bicycle","Scooter", "Tram"]
 
 class NuscenesVisualizer:
-    def __init__(self, nusc: nuscenes.NuScenes, camera_inference: CameraInference):
+    def __init__(self, nusc: nuscenes.NuScenes, camera_inference: CameraInference, colorize: bool = False):
         self.nusc = nusc
         self.camera_inference = camera_inference
+        self.classes = ["Other","Barrier", "Traffic_Cone", "Construction_Barrier", "Construction_Vehicle", "Truck", "Bus", "Trailer", "Car", "Pedestrian", "Motorcycle", "Bicycle","Scooter", "Tram"]
+        self.colormap = get_colormap()
+        self.colormap["Other"] = (255,255,255)
+        self.colorize_points = colorize
 
     def get_blueprint(self) -> rr.blueprint.Blueprint:
         camera_sensor_names = set()
@@ -183,10 +185,10 @@ class NuscenesVisualizer:
             if sensor_modality == "lidar":
                 samples.extend(sensors[(sensor_name, sensor_modality)])
 
-        cmap = matplotlib.colormaps["viridis"]
+        cmap = matplotlib.colormaps["coolwarm"]
         norm = matplotlib.colors.Normalize(
             vmin=0.0,
-            vmax=255.0,
+            vmax=150.0,
         )
         norm_heigth = matplotlib.colors.Normalize(
             vmin=0.0,
@@ -199,7 +201,6 @@ class NuscenesVisualizer:
             annotations = [self.nusc.get("sample_annotation", ann_token) for ann_token in sample["anns"]]
             instances = [self.nusc.get("instance", ann["instance_token"]) for ann in annotations]
             instance_classes = [self.nusc.get("category", instance["category_token"])["name"] for instance in instances]
-            annotation_classes = [category_to_detection_name(ann["category_name"]) for ann in annotations]
             ego_pose = self.nusc.get(
                     "ego_pose", sample_data["ego_pose_token"])
             position_lat_lon = utm.to_latlon(ego_pose["translation"][0], ego_pose["translation"][1], 32, "N")
@@ -209,20 +210,15 @@ class NuscenesVisualizer:
             pointcloud = nuscenes.LidarPointCloud.from_file(
                 str(data_file_path))
             points = pointcloud.points[:3].T
-            colors = np.zeros(len(points))
-            #colors = ["flat.other"]*len(points)
-            colors = self._get_points_in_boxes(annotations, ego_pose, points, colors)
-            colormap = get_colormap()
-
-            colors = [classes[int(i)] for i in colors]
-            colors = [colormap[color] for color in colors]
+            distances = np.linalg.norm(points, axis=1)
+            if self.colorize_points:
+                colors = self._get_point_colors(annotations,instance_classes, ego_pose, points)
+            else:
+                colors = cmap(norm(distances))
             rr.set_time_seconds("timestamp", sample_data["timestamp"])
             rr.log(f"world/ego_vehicle/{sensor_name}",
                    rr.Points3D(points,radii=rr.Radius.ui_points(1.0), colors=colors),
                    )
-            # rr.log(f"world/ego_vehicle/{sensor_name}/objects",
-            #        rr.Points3D(points_masked,radii=rr.Radius.ui_points(2.0), colors=(0,76,153)),
-            #        )
             rr.log(f"world/ego_vehicle/",
                   rr.GeoPoints(lat_lon=position_lat_lon, radii=rr.Radius.ui_points(8.0), colors=0xFF0000FF),
                    )
@@ -265,11 +261,10 @@ class NuscenesVisualizer:
                     class_to_id[class_name] = len(class_to_id)
                 class_ids.append(class_to_id[class_name])
                 centerbox_in_ego , quatbox_in_ego = self.transform_to_ego(ann, ego_pose)
-                #quaternions.append(rr.Quaternion(xyzw=np.roll(ann["rotation"], shift=-1)))
                 quaternions.append(rr.Quaternion(xyzw=np.roll(quatbox_in_ego.elements,-1)))
                 sizes.append(tuple([ann["size"][1],ann["size"][0],ann["size"][2]]))
                 centers.append(list(centerbox_in_ego))
-                colors.append((0,76,153))
+                colors.append((255,255,255))
             rr.set_time_seconds("timestamp", timestamp)
             rr.log(
                 "world/ego_vehicle/nu_annotations",
@@ -344,19 +339,50 @@ class NuscenesVisualizer:
         bbox_rotation_correction = Rotation.from_euler("x", rot_x).as_matrix()
         return bbox_rotation_correction,
 
-
-    def _get_points_in_boxes(self, annotations, ego_pose, points, colors):
+    def _get_point_colors(self,annotations,instance_classes, ego_pose, points):
+        """
+        Assigns colors to points based on their belonging to annotated boxes.
+        Args:
+            annotations (list): List of annotation dictionaries, each containing box attributes.
+            instance_classes (list): List of class names corresponding to each annotation.
+            ego_pose (dict): Dictionary containing the ego vehicle's pose information.
+            points (np.ndarray): Nx3 array of points to be colored.
+        Returns:
+            list: List of colors corresponding to each point.
+        """
         
-        classes = ["flat.other","Barrier", "Traffic_Cone", "Construction_Barrier", "Construction_Vehicle", "Truck", "Bus", "Trailer", "Car", "Pedestrian", "Motorcycle", "Bicycle","Scooter", "Tram"]
-        points_in_boxes = []
-        for ann in annotations:
+        boxes = []
+        box_classes = []
+        # Get box attributes
+        for i, ann in enumerate(annotations):
             box_center, box_quat = self.transform_to_ego(ann, ego_pose)
             box_size = ann["size"]
-            instance = self.nusc.get("instance", ann["instance_token"])
-            classe = self.nusc.get("category", instance["category_token"])["name"]
+            box_size = [box_size[1], box_size[0], box_size[2]]
             box = nuscenes.Box(center=box_center, size=box_size, orientation=box_quat)
-            in_box = points_in_box(box, np.array(points).T)
-            colors[in_box] = classes.index(classe)
+            boxes.append(box)
+            box_classes.append(self.classes.index(instance_classes[i]))
+
+        # Extract box attributes in a vectorized format
+        box_centers = np.array([box.center for box in boxes])  # Mx3
+        box_sizes = np.array([box.wlh for box in boxes]) / 2  # Mx3 (half-extents)
+        box_rotations = np.array([box.rotation_matrix for box in boxes])  # Mx3x3 (inverse rotation matrices)
+
+        # Translate points to the local coordinates of each box
+        translated_points = points[:, np.newaxis, :] - box_centers[np.newaxis, :, :]  # NxMx3
+
+        # Rotate points into the box's local coordinate system
+        local_points = np.einsum('nmj,mjk->nmk', translated_points, box_rotations)  # NxMx3
+
+        # Check if points are within the half-extents of each box
+        inside = np.all(np.abs(local_points) <= box_sizes[np.newaxis, :, :], axis=2)  # NxM boolean array
+
+        # Assign classes based on the first box a point belongs to
+        class_labels = np.zeros(len(points), dtype=int)  # Default to class 0 for points outside all boxes
+        for box_idx, box_class in enumerate(box_classes):
+            class_labels[inside[:, box_idx]] = box_class
+
+        class_labels = [self.classes[int(i)] for i in class_labels]
+        colors = [self.colormap[color] for color in class_labels]
         return colors
     def transform_to_ego(self,annotation, ego_pose_record):
         """
