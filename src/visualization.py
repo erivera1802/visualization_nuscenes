@@ -40,12 +40,12 @@ class NuscenesVisualizer:
         blueprint = rr.blueprint.Vertical(
             rr.blueprint.Spatial3DView(
                 name="3D",
-                origin="world",
+                origin="/",
                 # Default for `ImagePlaneDistance` so that the pinhole frustum visualizations don't take up too much space.
                 defaults=[rr.components.ImagePlaneDistance(4.0)],
                 # Transform arrows for the vehicle shouldn't be too long.
                 overrides={
-                    "world/ego_vehicle": [rr.components.AxisLength(5.0)]},
+                   "world/ego_vehicle": [rr.components.AxisLength(5.0)]},
             ),
             rr.blueprint.Grid(*sensor_space_views),
             row_shares=[4, 2],
@@ -55,7 +55,7 @@ class NuscenesVisualizer:
     def log_scene(self, scene_name: str) -> None:
         logging.info(f"Logging scene {scene_name}")
         first_sample_token: str = self.nusc.scene[0]["first_sample_token"]
-
+        rr.log("world", rr.ViewCoordinates.RIGHT_HAND_Z_UP, static=True)
         logging.info("Collecting sample data")
         annotations: dict[float, list[str]]
         sensors: dict[tuple[str, str], list[str]]
@@ -163,19 +163,19 @@ class NuscenesVisualizer:
                     ),
                     static=True,
                 )
-            if sensor_modality == "lidar":
-                ego_pose = self.nusc.get(
-                    "ego_pose", sample_data["ego_pose_token"])
-                rotation_xyzw = np.roll(ego_pose["rotation"], shift=-1)
-                rr.set_time_seconds("timestamp", sample_data["timestamp"])
-                rr.log(
-                    "world/ego_vehicle",
-                    rr.Transform3D(
-                        translation=ego_pose["translation"],
-                        rotation=rr.Quaternion(xyzw=rotation_xyzw),
-                        from_parent=False,
-                    )
-                )
+            # if sensor_modality == "lidar":
+            #     ego_pose = self.nusc.get(
+            #         "ego_pose", sample_data["ego_pose_token"])
+            #     rotation_xyzw = np.roll(ego_pose["rotation"], shift=-1)
+            #     rr.set_time_seconds("timestamp", sample_data["timestamp"])
+            #     rr.log(
+            #         "world/ego_vehicle",
+            #         rr.Transform3D(
+            #             translation=ego_pose["translation"],
+            #             rotation=rr.Quaternion(xyzw=rotation_xyzw),
+            #             #from_parent=True,
+            #         )
+            #     )
 
     def _log_lidar(self, sensors: dict[tuple[str, str], list[str]]) -> None:
         samples = []
@@ -210,6 +210,15 @@ class NuscenesVisualizer:
             point_heights = points[:, 2]
             point_colors = cmap(norm_heigth(point_heights))
             rr.set_time_seconds("timestamp", sample_data["timestamp"])
+            rotation_xyzw = np.roll(ego_pose["rotation"], shift=-1)
+            # rr.log(
+            #     "world/ego_vehicle",
+            #     rr.Transform3D(
+            #         translation=ego_pose["translation"],
+            #         rotation=rr.Quaternion(xyzw=rotation_xyzw),
+            #         from_parent=False,
+            #     )
+            # )
             rr.log(f"world/ego_vehicle/{sensor_name}",
                    rr.Points3D(points, radii=rr.Radius.ui_points(
                        2.0), colors=(255, 255, 255)),
@@ -276,7 +285,8 @@ class NuscenesVisualizer:
                     quaternions=quaternions,
                     class_ids=class_ids,
                     fill_mode=rr.components.FillMode.MajorWireframe,
-                    colors=colors)
+                    colors=colors,
+                    radii=0.1)
             )
 
         return class_to_id
