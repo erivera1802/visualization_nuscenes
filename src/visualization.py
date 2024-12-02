@@ -4,6 +4,7 @@ import numpy as np
 import matplotlib
 from pathlib import Path
 from nuscenes.eval.detection.utils import category_to_detection_name
+from nuscenes.utils.color_map import get_colormap
 import logging
 from tqdm import tqdm
 from src.camera_inference import CameraInference
@@ -103,8 +104,9 @@ class NuscenesVisualizer:
             for ann in sample["anns"]:
                 annotations[sample["timestamp"]].append(ann)
             current_sample_token = sample["next"]
-        
-        annotations = {timestamp: tokens for timestamp, tokens in annotations.items() if len(tokens) > 0}
+
+        annotations = {timestamp: tokens for timestamp,
+                       tokens in annotations.items() if len(tokens) > 0}
 
         return annotations, sensors
 
@@ -202,8 +204,9 @@ class NuscenesVisualizer:
             instances = [self.nusc.get("instance", ann["instance_token"]) for ann in annotations]
             instance_classes = [self.nusc.get("category", instance["category_token"])["name"] for instance in instances]
             ego_pose = self.nusc.get(
-                    "ego_pose", sample_data["ego_pose_token"])
-            position_lat_lon = utm.to_latlon(ego_pose["translation"][0], ego_pose["translation"][1], 32, "N")
+                "ego_pose", sample_data["ego_pose_token"])
+            position_lat_lon = utm.to_latlon(
+                ego_pose["translation"][0], ego_pose["translation"][1], 32, "N")
             ego_trajectory_lat_lon.append(position_lat_lon)
             sensor_name = sample_data["channel"]
             data_file_path = Path(self.nusc.dataroot) / sample_data["filename"]
@@ -217,17 +220,23 @@ class NuscenesVisualizer:
                 colors = cmap(norm(distances))
             rr.set_time_seconds("timestamp", sample_data["timestamp"])
             rr.log(f"world/ego_vehicle/{sensor_name}",
+<<<<<<< HEAD
                    rr.Points3D(points,radii=rr.Radius.ui_points(1.0), colors=colors),
+=======
+                   rr.Points3D(points, radii=rr.Radius.ui_points(
+                       2.0), colors=(255, 255, 255)),
+>>>>>>> main
                    )
             rr.log(f"world/ego_vehicle/",
-                  rr.GeoPoints(lat_lon=position_lat_lon, radii=rr.Radius.ui_points(8.0), colors=0xFF0000FF),
+                   rr.GeoPoints(lat_lon=position_lat_lon, radii=rr.Radius.ui_points(
+                       8.0), colors=0xFF0000FF),
                    )
             rr.log(
-            "world/ego_vehicle/trajectory",
-            rr.GeoLineStrings(lat_lon=ego_trajectory_lat_lon, radii=rr.Radius.ui_points(1.0), colors=0xFF0000FF),
-        )
+                "world/ego_vehicle/trajectory",
+                rr.GeoLineStrings(lat_lon=ego_trajectory_lat_lon,
+                                  radii=rr.Radius.ui_points(1.0), colors=0xFF0000FF),
+            )
 
-            
     def _log_camera(self, sensors: dict[tuple[str, str], list[str]]) -> None:
         samples = []
         for sensor_name, sensor_modality in sensors.keys():
@@ -247,24 +256,38 @@ class NuscenesVisualizer:
         for timestamp, ann_tokens in tqdm(annotations.items()):
             sizes = []
             centers = []
-            colors=[]
+            colors = []
             quaternions = []
             class_ids = []
             for ann_token in ann_tokens:
                 ann = self.nusc.get("sample_annotation", ann_token)
                 sample = self.nusc.get("sample", ann["sample_token"])
-                sample_data = self.nusc.get("sample_data", sample["data"]["LIDAR_TOP"])
+                sample_data = self.nusc.get(
+                    "sample_data", sample["data"]["LIDAR_TOP"])
                 ego_pose = self.nusc.get(
                     "ego_pose", sample_data["ego_pose_token"])
                 class_name = category_to_detection_name(ann["category_name"])
                 if class_name not in class_to_id.keys():
                     class_to_id[class_name] = len(class_to_id)
                 class_ids.append(class_to_id[class_name])
+<<<<<<< HEAD
                 centerbox_in_ego , quatbox_in_ego = self.transform_to_ego(ann, ego_pose)
                 quaternions.append(rr.Quaternion(xyzw=np.roll(quatbox_in_ego.elements,-1)))
                 sizes.append(tuple([ann["size"][1],ann["size"][0],ann["size"][2]]))
                 centers.append(list(centerbox_in_ego))
                 colors.append((255,255,255))
+=======
+                centerbox_in_ego, quatbox_in_ego = self.transform_to_ego(
+                    ann, ego_pose)
+                # quaternions.append(rr.Quaternion(xyzw=np.roll(ann["rotation"], shift=-1)))
+                quaternions.append(rr.Quaternion(
+                    xyzw=np.roll(quatbox_in_ego.elements, -1)))
+                sizes.append(
+                    tuple([ann["size"][1], ann["size"][0], ann["size"][2]]))
+                centers.append(list(centerbox_in_ego))
+                colors.append(self.colormap[class_name])
+
+>>>>>>> main
             rr.set_time_seconds("timestamp", timestamp)
             rr.log(
                 "world/ego_vehicle/nu_annotations",
@@ -277,24 +300,29 @@ class NuscenesVisualizer:
                     colors=colors,
                     radii=0.1)
             )
+
         return class_to_id
 
     def _camera_onnx_predict(self, class_to_id: dict[str, int], sensors: dict[tuple[str, str], list[str]]) -> None:
-        class_to_id = {class_name.lower().strip(): class_id for class_name, class_id in class_to_id.items()}
+        class_to_id = {class_name.lower().strip(
+        ): class_id for class_name, class_id in class_to_id.items()}
 
         sample_data_tokens = []
         for sensor_name, sensor_modality in sensors.keys():
             if sensor_modality == "camera":
-                sample_data_tokens.extend(sensors[(sensor_name, sensor_modality)])
-        
+                sample_data_tokens.extend(
+                    sensors[(sensor_name, sensor_modality)])
+
         for sample_data_token in tqdm(sample_data_tokens):
             sample_data = self.nusc.get("sample_data", sample_data_token)
             sensor_name = sample_data["channel"]
             data_file_path = Path(self.nusc.dataroot) / sample_data["filename"]
-            intrinsics = self.nusc.get("calibrated_sensor", sample_data["calibrated_sensor_token"])["camera_intrinsic"]
+            intrinsics = self.nusc.get(
+                "calibrated_sensor", sample_data["calibrated_sensor_token"])["camera_intrinsic"]
             intrinsics = np.hstack((intrinsics, np.zeros((3, 1))))
             dets = self.camera_inference.predict(data_file_path, intrinsics)
-            rotation_correction_matrix = self._get_rotation_correction_matrix(sample_data)
+            rotation_correction_matrix = self._get_rotation_correction_matrix(
+                sample_data)
 
             sizes = []
             centers = []
@@ -302,21 +330,26 @@ class NuscenesVisualizer:
             class_ids = []
 
             for det in dets:
-                rotation_matrix = Rotation.from_euler("y", det["ry"], degrees=False).as_matrix()
+                rotation_matrix = Rotation.from_euler(
+                    "y", det["ry"], degrees=False).as_matrix()
                 rotation_matrix = rotation_correction_matrix @ rotation_matrix
-                rotation_xyzw = Rotation.from_matrix(rotation_matrix).as_quat()[0]
+                rotation_xyzw = Rotation.from_matrix(
+                    rotation_matrix).as_quat()[0]
 
                 cls_id = det["cls_id"]
                 if self.camera_inference.class_names[cls_id].lower() in class_to_id.keys():
-                    cls_id = class_to_id[self.camera_inference.class_names[cls_id].lower()]
+                    cls_id = class_to_id[self.camera_inference.class_names[cls_id].lower(
+                    )]
                 else:
                     cls_id = len(class_ids) + cls_id
 
                 class_ids.append(cls_id)
                 quaternions.append(rr.Quaternion(xyzw=rotation_xyzw))
-                sizes.append([det["dimension"][2], det["dimension"][0], det["dimension"][1]])
-                centers.append([det["location"][0], det["location"][1] - det["dimension"][0]/2, det["location"][2]])
-            
+                sizes.append(
+                    [det["dimension"][2], det["dimension"][0], det["dimension"][1]])
+                centers.append([det["location"][0], det["location"]
+                               [1] - det["dimension"][0]/2, det["location"][2]])
+
             rr.set_time_seconds("timestamp", sample_data["timestamp"])
             rr.log(
                 f"world/ego_vehicle/{sensor_name}/predictions",
@@ -329,9 +362,11 @@ class NuscenesVisualizer:
             )
 
     def _get_rotation_correction_matrix(self, sample_data: dict) -> np.ndarray:
-        calibrated_sensor = self.nusc.get("calibrated_sensor", sample_data["calibrated_sensor_token"])
+        calibrated_sensor = self.nusc.get(
+            "calibrated_sensor", sample_data["calibrated_sensor_token"])
         extrinsics = np.eye(4)
-        extrinsics[:3, :3] = Rotation.from_quat(calibrated_sensor["rotation"], scalar_first=True).as_matrix()
+        extrinsics[:3, :3] = Rotation.from_quat(
+            calibrated_sensor["rotation"], scalar_first=True).as_matrix()
         extrinsics[:3, 3] = calibrated_sensor["translation"]
         z_vector_world = extrinsics[:3, 2]
         norm = np.linalg.norm(z_vector_world)
@@ -339,6 +374,7 @@ class NuscenesVisualizer:
         bbox_rotation_correction = Rotation.from_euler("x", rot_x).as_matrix()
         return bbox_rotation_correction,
 
+<<<<<<< HEAD
     def _get_point_colors(self,annotations,instance_classes, ego_pose, points):
         """
         Assigns colors to points based on their belonging to annotated boxes.
@@ -385,6 +421,9 @@ class NuscenesVisualizer:
         colors = [self.colormap[color] for color in class_labels]
         return colors
     def transform_to_ego(self,annotation, ego_pose_record):
+=======
+    def transform_to_ego(self, annotation, ego_pose_record):
+>>>>>>> main
         """
         Transform a box from the global coordinate system to the ego vehicle coordinate system.
 
@@ -404,7 +443,9 @@ class NuscenesVisualizer:
         """
 
         ego_quat = Quaternion(ego_pose_record['rotation'])
-        center_in_ego = np.array(annotation['translation']) - np.array(ego_pose_record['translation'])
+        center_in_ego = np.array(
+            annotation['translation']) - np.array(ego_pose_record['translation'])
         center_in_ego = np.dot(ego_quat.rotation_matrix.T, center_in_ego)
-        quat_in_ego = Quaternion(ego_pose_record['rotation']).inverse*Quaternion(annotation['rotation'])
+        quat_in_ego = Quaternion(
+            ego_pose_record['rotation']).inverse*Quaternion(annotation['rotation'])
         return center_in_ego, quat_in_ego
