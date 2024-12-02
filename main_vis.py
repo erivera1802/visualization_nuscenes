@@ -24,7 +24,7 @@ def main():
     dataset_root = args.data_root
     scene = args.scene
     dataset_version = args.dataset_version
-
+    colorize = args.colorize
     nusc = nuscenes.NuScenes(version=dataset_version,
                              dataroot=dataset_root, verbose=True)
 
