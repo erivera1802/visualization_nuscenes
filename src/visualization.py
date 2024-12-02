@@ -10,15 +10,18 @@ from tqdm import tqdm
 from src.camera_inference import CameraInference
 from scipy.spatial.transform import Rotation
 from pyquaternion import Quaternion
+from nuscenes.utils.color_map import get_colormap
 import utm
 logging.basicConfig(level=logging.INFO)
 
-
 class NuscenesVisualizer:
-    def __init__(self, nusc: nuscenes.NuScenes, camera_inference: CameraInference):
+    def __init__(self, nusc: nuscenes.NuScenes, camera_inference: CameraInference, colorize: bool = False):
         self.nusc = nusc
         self.camera_inference = camera_inference
+        self.classes = ["Other","Barrier", "Traffic_Cone", "Construction_Barrier", "Construction_Vehicle", "Truck", "Bus", "Trailer", "Car", "Pedestrian", "Motorcycle", "Bicycle","Scooter", "Tram"]
         self.colormap = get_colormap()
+        self.colormap["Other"] = (255,255,255)
+        self.colorize_points = colorize
 
     def get_blueprint(self) -> rr.blueprint.Blueprint:
         camera_sensor_names = set()
@@ -163,39 +166,43 @@ class NuscenesVisualizer:
                     ),
                     static=True,
                 )
-            # if sensor_modality == "lidar":
-            #     ego_pose = self.nusc.get(
-            #         "ego_pose", sample_data["ego_pose_token"])
-            #     rotation_xyzw = np.roll(ego_pose["rotation"], shift=-1)
-            #     rr.set_time_seconds("timestamp", sample_data["timestamp"])
-            #     rr.log(
-            #         "world/ego_vehicle",
-            #         rr.Transform3D(
-            #             translation=ego_pose["translation"],
-            #             rotation=rr.Quaternion(xyzw=rotation_xyzw),
-            #             #from_parent=True,
-            #         )
-            #     )
 
     def _log_lidar(self, sensors: dict[tuple[str, str], list[str]]) -> None:
+        """
+        Logs LiDAR data from the given sensors.
+
+        This function processes LiDAR data from the specified sensors, extracts relevant information,
+        and logs the data for visualization. It also tracks the ego vehicle's trajectory.
+
+        Args:
+            sensors (dict[tuple[str, str], list[str]]): A dictionary where the keys are tuples containing
+                the sensor name and modality, and the values are lists of sample data tokens.
+
+        Returns:
+            None
+        """
         samples = []
         ego_trajectory_lat_lon = []
         for sensor_name, sensor_modality in sensors.keys():
             if sensor_modality == "lidar":
                 samples.extend(sensors[(sensor_name, sensor_modality)])
 
-        cmap = matplotlib.colormaps["turbo_r"]
+        cmap = matplotlib.colormaps["coolwarm"]
         norm = matplotlib.colors.Normalize(
-            vmin=3.0,
-            vmax=75.0,
+            vmin=0.0,
+            vmax=150.0,
         )
         norm_heigth = matplotlib.colors.Normalize(
             vmin=0.0,
             vmax=3.0,
         )
+        
         for sample_data_token in tqdm(samples):
             sample_data = self.nusc.get("sample_data", sample_data_token)
-
+            sample = self.nusc.get("sample", sample_data["sample_token"])
+            annotations = [self.nusc.get("sample_annotation", ann_token) for ann_token in sample["anns"]]
+            instances = [self.nusc.get("instance", ann["instance_token"]) for ann in annotations]
+            instance_classes = [self.nusc.get("category", instance["category_token"])["name"] for instance in instances]
             ego_pose = self.nusc.get(
                 "ego_pose", sample_data["ego_pose_token"])
             position_lat_lon = utm.to_latlon(
@@ -206,22 +213,14 @@ class NuscenesVisualizer:
             pointcloud = nuscenes.LidarPointCloud.from_file(
                 str(data_file_path))
             points = pointcloud.points[:3].T
-            point_distances = np.linalg.norm(points, axis=1)
-            point_heights = points[:, 2]
-            point_colors = cmap(norm_heigth(point_heights))
+            distances = np.linalg.norm(points, axis=1)
+            if self.colorize_points:
+                colors = self._get_point_colors(annotations,instance_classes, ego_pose, points)
+            else:
+                colors = cmap(norm(distances))
             rr.set_time_seconds("timestamp", sample_data["timestamp"])
-            rotation_xyzw = np.roll(ego_pose["rotation"], shift=-1)
-            # rr.log(
-            #     "world/ego_vehicle",
-            #     rr.Transform3D(
-            #         translation=ego_pose["translation"],
-            #         rotation=rr.Quaternion(xyzw=rotation_xyzw),
-            #         from_parent=False,
-            #     )
-            # )
             rr.log(f"world/ego_vehicle/{sensor_name}",
-                   rr.Points3D(points, radii=rr.Radius.ui_points(
-                       2.0), colors=(255, 255, 255)),
+                   rr.Points3D(points,radii=rr.Radius.ui_points(1.0), colors=colors),
                    )
             rr.log(f"world/ego_vehicle/",
                    rr.GeoPoints(lat_lon=position_lat_lon, radii=rr.Radius.ui_points(
@@ -362,7 +361,52 @@ class NuscenesVisualizer:
         bbox_rotation_correction = Rotation.from_euler("x", rot_x).as_matrix()
         return bbox_rotation_correction,
 
-    def transform_to_ego(self, annotation, ego_pose_record):
+    def _get_point_colors(self,annotations,instance_classes, ego_pose, points):
+        """
+        Assigns colors to points based on their belonging to annotated boxes.
+        Args:
+            annotations (list): List of annotation dictionaries, each containing box attributes.
+            instance_classes (list): List of class names corresponding to each annotation.
+            ego_pose (dict): Dictionary containing the ego vehicle's pose information.
+            points (np.ndarray): Nx3 array of points to be colored.
+        Returns:
+            list: List of colors corresponding to each point.
+        """
+        
+        boxes = []
+        box_classes = []
+        # Get box attributes
+        for i, ann in enumerate(annotations):
+            box_center, box_quat = self.transform_to_ego(ann, ego_pose)
+            box_size = ann["size"]
+            box_size = [box_size[1], box_size[0], box_size[2]]
+            box = nuscenes.Box(center=box_center, size=box_size, orientation=box_quat)
+            boxes.append(box)
+            box_classes.append(self.classes.index(instance_classes[i]))
+
+        # Extract box attributes in a vectorized format
+        box_centers = np.array([box.center for box in boxes])  # Mx3
+        box_sizes = np.array([box.wlh for box in boxes]) / 2  # Mx3 (half-extents)
+        box_rotations = np.array([box.rotation_matrix for box in boxes])  # Mx3x3 (inverse rotation matrices)
+
+        # Translate points to the local coordinates of each box
+        translated_points = points[:, np.newaxis, :] - box_centers[np.newaxis, :, :]  # NxMx3
+
+        # Rotate points into the box's local coordinate system
+        local_points = np.einsum('nmj,mjk->nmk', translated_points, box_rotations)  # NxMx3
+
+        # Check if points are within the half-extents of each box
+        inside = np.all(np.abs(local_points) <= box_sizes[np.newaxis, :, :], axis=2)  # NxM boolean array
+
+        # Assign classes based on the first box a point belongs to
+        class_labels = np.zeros(len(points), dtype=int)  # Default to class 0 for points outside all boxes
+        for box_idx, box_class in enumerate(box_classes):
+            class_labels[inside[:, box_idx]] = box_class
+
+        class_labels = [self.classes[int(i)] for i in class_labels]
+        colors = [self.colormap[color] for color in class_labels]
+        return colors
+    def transform_to_ego(self,annotation, ego_pose_record):
         """
         Transform a box from the global coordinate system to the ego vehicle coordinate system.
 

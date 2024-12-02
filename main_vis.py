@@ -17,7 +17,8 @@ def main():
                         help='Path to camera onnx model')
     parser.add_argument('--threshold', type=float, default=0.2,
                         help='Threshold for object detection')
-
+    parser.add_argument('--colorize', action='store_true',
+                        help='Colorize objects')
     rr.script_add_args(parser)
     args = parser.parse_args()
     dataset_root = args.data_root
@@ -31,7 +32,7 @@ def main():
     if args.camera_onnx is not None:
         camera_inference = CameraInference(args.camera_onnx, args.threshold)
 
-    nusc_vis = NuscenesVisualizer(nusc, camera_inference)
+    nusc_vis = NuscenesVisualizer(nusc, camera_inference, colorize=colorize)
 
     rr.script_setup(args, "rerun_nusc_visualization",
                     default_blueprint=nusc_vis.get_blueprint())
