@@ -1,4 +1,5 @@
 import rerun as rr
+import rerun.blueprint as rrb
 from nuscenes import nuscenes
 import numpy as np
 import matplotlib
@@ -18,6 +19,7 @@ class NuscenesVisualizer:
     def __init__(self, nusc: nuscenes.NuScenes, camera_inference: CameraInference, colorize: bool = False):
         self.nusc = nusc
         self.camera_inference = camera_inference
+        self.cameras = ["CAM_frontleft","CAM_frontcenter","CAM_frontright", "CAM_rearright","CAM_rearcenter", "CAM_rearleft"]
         self.classes = ["Other","Barrier", "Traffic_Cone", "Construction_Barrier", "Construction_Vehicle", "Truck", "Bus", "Trailer", "Car", "Pedestrian", "Motorcycle", "Bicycle","Scooter", "Tram"]
         self.colormap = get_colormap()
         self.colormap["Other"] = (255,255,255)
@@ -27,32 +29,44 @@ class NuscenesVisualizer:
         camera_sensor_names = set()
 
         scene = self.nusc.scene[0]
-        first_sample = self.nusc.get("sample", scene["first_sample_token"])
-        for sample_data_token in first_sample["data"].values():
-            sample_data = self.nusc.get("sample_data", sample_data_token)
-            if sample_data["sensor_modality"] == "camera":
-                camera_sensor_names.add(sample_data["channel"])
-
         sensor_space_views = [
-            rr.blueprint.Spatial2DView(
-                name=f"{sensor_name}",
-                origin=f"world/ego_vehicle/{sensor_name}/img",
-            )
-            for sensor_name in camera_sensor_names
-        ]
-        blueprint = rr.blueprint.Vertical(
-            rr.blueprint.Spatial3DView(
-                name="3D",
-                origin="/",
-                # Default for `ImagePlaneDistance` so that the pinhole frustum visualizations don't take up too much space.
-                defaults=[rr.components.ImagePlaneDistance(4.0)],
-                # Transform arrows for the vehicle shouldn't be too long.
-                overrides={
-                   "world/ego_vehicle": [rr.components.AxisLength(5.0)]},
-            ),
-            rr.blueprint.Grid(*sensor_space_views),
-            row_shares=[4, 2],
+        rrb.Spatial2DView(
+            name=sensor_name,
+            origin=f"world/ego_vehicle/{sensor_name}/img",
+            contents=["$origin/**", "world/anns"],
+            # TODO(#6670): Can't specify rr.components.FillMode.MajorWireframe right now, need to use batch type instead.
+            overrides={"world/anns": [rr.components.FillModeBatch("majorwireframe")]},
         )
+        for sensor_name in self.cameras
+    ]
+        blueprint = rrb.Blueprint(
+        rrb.Vertical(
+            rrb.Horizontal(
+                rrb.Spatial3DView(
+                    name="3D",
+                    origin="/world/ego_vehicle",
+                    # Set the image plane distance to 5m for all camera visualizations.
+                    defaults=[rr.components.ImagePlaneDistance(5.0)],
+                    # TODO(#6670): Can't specify rr.components.FillMode.MajorWireframe right now, need to use batch type instead.
+                    overrides={"world/anns": [rr.components.FillModeBatch("solid")]},
+                ),
+                rrb.Vertical(
+                    rrb.TextDocumentView(origin="description", name="Description"),
+                    rrb.MapView(
+                        origin="/world/ego_vehicle",
+                        name="MapView",
+                        zoom=rrb.archetypes.MapZoom(30.0),
+                        background=rrb.archetypes.MapBackground(rrb.components.MapProvider.OpenStreetMap),
+                    ),
+                    row_shares=[1, 1],
+                ),
+                column_shares=[3, 1],
+            ),
+            rrb.Grid(*sensor_space_views),
+            row_shares=[4, 2],
+        ),
+        rrb.TimePanel(state="collapsed"),
+    )
         return blueprint
 
     def log_scene(self, scene_name: str) -> None:
@@ -432,3 +446,30 @@ class NuscenesVisualizer:
         quat_in_ego = Quaternion(
             ego_pose_record['rotation']).inverse*Quaternion(annotation['rotation'])
         return center_in_ego, quat_in_ego
+    def nuscene_sensor_names(self,nusc: nuscenes.NuScenes, scene_name: str) -> list[str]:
+        """Return all sensor names in the scene."""
+
+        sensor_names = set()
+
+        scene = next(s for s in nusc.scene if s["name"] == scene_name)
+        first_sample = nusc.get("sample", scene["first_sample_token"])
+        for sample_data_token in first_sample["data"].values():
+            sample_data = nusc.get("sample_data", sample_data_token)
+            if sample_data["sensor_modality"] == "camera":
+                current_camera_token = sample_data_token
+                while current_camera_token != "":
+                    sample_data = nusc.get("sample_data", current_camera_token)
+                    sensor_name = sample_data["channel"]
+                    sensor_names.add(sensor_name)
+                    current_camera_token = sample_data["next"]
+
+        # For a known set of cameras, order the sensors in a circle.
+        ordering = {
+            "CAM_FRONT_LEFT": 0,
+            "CAM_FRONT": 1,
+            "CAM_FRONT_RIGHT": 2,
+            "CAM_BACK_RIGHT": 3,
+            "CAM_BACK": 4,
+            "CAM_BACK_LEFT": 5,
+        }
+        return sorted(list(sensor_names), key=lambda sensor_name: ordering.get(sensor_name, float("inf")))

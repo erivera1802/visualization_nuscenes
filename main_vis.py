@@ -24,7 +24,7 @@ def main():
     dataset_root = args.data_root
     scene = args.scene
     dataset_version = args.dataset_version
-
+    colorize = args.colorize
     nusc = nuscenes.NuScenes(version=dataset_version,
                              dataroot=dataset_root, verbose=True)
 
@@ -34,9 +34,8 @@ def main():
 
     nusc_vis = NuscenesVisualizer(nusc, camera_inference, colorize=colorize)
 
-    rr.script_setup(args, "rerun_nusc_visualization",
-                    default_blueprint=nusc_vis.get_blueprint())
-
+    rr.script_setup(args, "rerun_nusc_visualization", default_blueprint=None)
+    rr.send_blueprint(nusc_vis.get_blueprint())
     nusc_vis.log_scene(scene)
 
     rr.script_teardown(args)
