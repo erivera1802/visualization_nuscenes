@@ -220,12 +220,7 @@ class NuscenesVisualizer:
                 colors = cmap(norm(distances))
             rr.set_time_seconds("timestamp", sample_data["timestamp"])
             rr.log(f"world/ego_vehicle/{sensor_name}",
-<<<<<<< HEAD
                    rr.Points3D(points,radii=rr.Radius.ui_points(1.0), colors=colors),
-=======
-                   rr.Points3D(points, radii=rr.Radius.ui_points(
-                       2.0), colors=(255, 255, 255)),
->>>>>>> main
                    )
             rr.log(f"world/ego_vehicle/",
                    rr.GeoPoints(lat_lon=position_lat_lon, radii=rr.Radius.ui_points(
@@ -270,13 +265,6 @@ class NuscenesVisualizer:
                 if class_name not in class_to_id.keys():
                     class_to_id[class_name] = len(class_to_id)
                 class_ids.append(class_to_id[class_name])
-<<<<<<< HEAD
-                centerbox_in_ego , quatbox_in_ego = self.transform_to_ego(ann, ego_pose)
-                quaternions.append(rr.Quaternion(xyzw=np.roll(quatbox_in_ego.elements,-1)))
-                sizes.append(tuple([ann["size"][1],ann["size"][0],ann["size"][2]]))
-                centers.append(list(centerbox_in_ego))
-                colors.append((255,255,255))
-=======
                 centerbox_in_ego, quatbox_in_ego = self.transform_to_ego(
                     ann, ego_pose)
                 # quaternions.append(rr.Quaternion(xyzw=np.roll(ann["rotation"], shift=-1)))
@@ -287,7 +275,6 @@ class NuscenesVisualizer:
                 centers.append(list(centerbox_in_ego))
                 colors.append(self.colormap[class_name])
 
->>>>>>> main
             rr.set_time_seconds("timestamp", timestamp)
             rr.log(
                 "world/ego_vehicle/nu_annotations",
@@ -374,7 +361,6 @@ class NuscenesVisualizer:
         bbox_rotation_correction = Rotation.from_euler("x", rot_x).as_matrix()
         return bbox_rotation_correction,
 
-<<<<<<< HEAD
     def _get_point_colors(self,annotations,instance_classes, ego_pose, points):
         """
         Assigns colors to points based on their belonging to annotated boxes.
@@ -421,9 +407,6 @@ class NuscenesVisualizer:
         colors = [self.colormap[color] for color in class_labels]
         return colors
     def transform_to_ego(self,annotation, ego_pose_record):
-=======
-    def transform_to_ego(self, annotation, ego_pose_record):
->>>>>>> main
         """
         Transform a box from the global coordinate system to the ego vehicle coordinate system.
 
