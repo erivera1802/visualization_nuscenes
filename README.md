@@ -10,7 +10,7 @@ We use a modified version of the nuscenes-devkit, which you can download here: h
 
 ## Usage
 
-`python main_vis --data_root <data_root> --scene <scene> --dataset_version <dataset_version> --camera_onnx <camera_onnx> --threshold <threshold>`
+`python main_vis --data_root <data_root> --scene <scene> --dataset_version <dataset_version> --camera_onnx <camera_onnx> --threshold <threshold> --colorize`
 
 Arguments:
 - `data_root` : path to a fold3r that contains the visualizable data in nuScenes format (to convert the EDGAR rosbags to nuScenes use: [edgar2nuscenes](https://gitlab.lrz.de/av2.0/data/edgar2nuscenes))
@@ -18,6 +18,7 @@ Arguments:
 - `dataset_version` : dataset version to load (eg. *v1.0-trainval*)
 - `camera_onnx` : path to the ONNX model to run on the camera images (optional)
 - `threshold` : detection threshold for the ONNX model (default: *0.2*)
+- `colorize`: Colorize bounding boxes according to object class. It is slow and takes about 1 second per pointcloud
 
 ## Example
 Lidar pointcloud + annotations
