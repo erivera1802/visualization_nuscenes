@@ -15,58 +15,66 @@ from nuscenes.utils.color_map import get_colormap
 import utm
 logging.basicConfig(level=logging.INFO)
 
+
 class NuscenesVisualizer:
-    def __init__(self, nusc: nuscenes.NuScenes, camera_inference: CameraInference, colorize: bool = False):
+    def __init__(self, nusc: nuscenes.NuScenes, camera_inference: CameraInference, colorize: bool = False, show_attributes: bool = False):
         self.nusc = nusc
         self.camera_inference = camera_inference
-        self.cameras = ["CAM_frontleft","CAM_frontcenter","CAM_frontright", "CAM_rearright","CAM_rearcenter", "CAM_rearleft"]
-        self.classes = ["Other","Barrier", "Traffic_Cone", "Construction_Barrier", "Construction_Vehicle", "Truck", "Bus", "Trailer", "Car", "Pedestrian", "Motorcycle", "Bicycle","Scooter", "Tram"]
+        self.cameras = ["CAM_frontleft", "CAM_frontcenter", "CAM_frontright",
+                        "CAM_rearright", "CAM_rearcenter", "CAM_rearleft"]
+        self.classes = ["Other", "Barrier", "Traffic_Cone", "Construction_Barrier", "Construction_Vehicle",
+                        "Truck", "Bus", "Trailer", "Car", "Pedestrian", "Motorcycle", "Bicycle", "Scooter", "Tram"]
         self.colormap = get_colormap()
-        self.colormap["Other"] = (255,255,255)
+        self.colormap["Other"] = (255, 255, 255)
         self.colorize_points = colorize
+        self.show_attributes = show_attributes
 
     def get_blueprint(self) -> rr.blueprint.Blueprint:
         camera_sensor_names = set()
 
         scene = self.nusc.scene[0]
         sensor_space_views = [
-        rrb.Spatial2DView(
-            name=sensor_name,
-            origin=f"world/ego_vehicle/{sensor_name}/img",
-            contents=["$origin/**", "world/anns"],
-            # TODO(#6670): Can't specify rr.components.FillMode.MajorWireframe right now, need to use batch type instead.
-            overrides={"world/anns": [rr.components.FillModeBatch("majorwireframe")]},
-        )
-        for sensor_name in self.cameras
-    ]
+            rrb.Spatial2DView(
+                name=sensor_name,
+                origin=f"world/ego_vehicle/{sensor_name}/img",
+                contents=["$origin/**", "world/anns"],
+                # TODO(#6670): Can't specify rr.components.FillMode.MajorWireframe right now, need to use batch type instead.
+                overrides={
+                    "world/anns": [rr.components.FillModeBatch("majorwireframe")]},
+            )
+            for sensor_name in self.cameras
+        ]
         blueprint = rrb.Blueprint(
-        rrb.Vertical(
-            rrb.Horizontal(
-                rrb.Spatial3DView(
-                    name="3D",
-                    origin="/world/ego_vehicle",
-                    # Set the image plane distance to 5m for all camera visualizations.
-                    defaults=[rr.components.ImagePlaneDistance(5.0)],
-                    # TODO(#6670): Can't specify rr.components.FillMode.MajorWireframe right now, need to use batch type instead.
-                    overrides={"world/anns": [rr.components.FillModeBatch("solid")]},
-                ),
-                rrb.Vertical(
-                    rrb.TextDocumentView(origin="description", name="Description"),
-                    rrb.MapView(
+            rrb.Vertical(
+                rrb.Horizontal(
+                    rrb.Spatial3DView(
+                        name="3D",
                         origin="/world/ego_vehicle",
-                        name="MapView",
-                        zoom=rrb.archetypes.MapZoom(30.0),
-                        background=rrb.archetypes.MapBackground(rrb.components.MapProvider.OpenStreetMap),
+                        # Set the image plane distance to 5m for all camera visualizations.
+                        defaults=[rr.components.ImagePlaneDistance(5.0)],
+                        # TODO(#6670): Can't specify rr.components.FillMode.MajorWireframe right now, need to use batch type instead.
+                        overrides={
+                            "world/anns": [rr.components.FillModeBatch("solid")]},
                     ),
-                    row_shares=[1, 1],
+                    rrb.Vertical(
+                        rrb.TextDocumentView(
+                            origin="description", name="Description"),
+                        rrb.MapView(
+                            origin="/world/ego_vehicle",
+                            name="MapView",
+                            zoom=rrb.archetypes.MapZoom(30.0),
+                            background=rrb.archetypes.MapBackground(
+                                rrb.components.MapProvider.OpenStreetMap),
+                        ),
+                        row_shares=[1, 1],
+                    ),
+                    column_shares=[3, 1],
                 ),
-                column_shares=[3, 1],
+                rrb.Grid(*sensor_space_views),
+                row_shares=[4, 2],
             ),
-            rrb.Grid(*sensor_space_views),
-            row_shares=[4, 2],
-        ),
-        rrb.TimePanel(state="collapsed"),
-    )
+            rrb.TimePanel(state="collapsed"),
+        )
         return blueprint
 
     def log_scene(self, scene_name: str) -> None:
@@ -210,13 +218,16 @@ class NuscenesVisualizer:
             vmin=0.0,
             vmax=3.0,
         )
-        
+
         for sample_data_token in tqdm(samples):
             sample_data = self.nusc.get("sample_data", sample_data_token)
             sample = self.nusc.get("sample", sample_data["sample_token"])
-            annotations = [self.nusc.get("sample_annotation", ann_token) for ann_token in sample["anns"]]
-            instances = [self.nusc.get("instance", ann["instance_token"]) for ann in annotations]
-            instance_classes = [self.nusc.get("category", instance["category_token"])["name"] for instance in instances]
+            annotations = [self.nusc.get(
+                "sample_annotation", ann_token) for ann_token in sample["anns"]]
+            instances = [self.nusc.get(
+                "instance", ann["instance_token"]) for ann in annotations]
+            instance_classes = [self.nusc.get("category", instance["category_token"])[
+                "name"] for instance in instances]
             ego_pose = self.nusc.get(
                 "ego_pose", sample_data["ego_pose_token"])
             position_lat_lon = utm.to_latlon(
@@ -229,12 +240,14 @@ class NuscenesVisualizer:
             points = pointcloud.points[:3].T
             distances = np.linalg.norm(points, axis=1)
             if self.colorize_points:
-                colors = self._get_point_colors(annotations,instance_classes, ego_pose, points)
+                colors = self._get_point_colors(
+                    annotations, instance_classes, ego_pose, points)
             else:
                 colors = cmap(norm(distances))
             rr.set_time_seconds("timestamp", sample_data["timestamp"])
             rr.log(f"world/ego_vehicle/{sensor_name}",
-                   rr.Points3D(points,radii=rr.Radius.ui_points(1.0), colors=colors),
+                   rr.Points3D(points, radii=rr.Radius.ui_points(
+                       1.0), colors=colors),
                    )
             rr.log(f"world/ego_vehicle/",
                    rr.GeoPoints(lat_lon=position_lat_lon, radii=rr.Radius.ui_points(
@@ -268,6 +281,7 @@ class NuscenesVisualizer:
             colors = []
             quaternions = []
             class_ids = []
+            attributes = []
             for ann_token in ann_tokens:
                 ann = self.nusc.get("sample_annotation", ann_token)
                 sample = self.nusc.get("sample", ann["sample_token"])
@@ -276,6 +290,8 @@ class NuscenesVisualizer:
                 ego_pose = self.nusc.get(
                     "ego_pose", sample_data["ego_pose_token"])
                 class_name = category_to_detection_name(ann["category_name"])
+                attribute = self.nusc.get(
+                    'attribute', ann['attribute_tokens'][0])['name']
                 if class_name not in class_to_id.keys():
                     class_to_id[class_name] = len(class_to_id)
                 class_ids.append(class_to_id[class_name])
@@ -288,6 +304,7 @@ class NuscenesVisualizer:
                     tuple([ann["size"][1], ann["size"][0], ann["size"][2]]))
                 centers.append(list(centerbox_in_ego))
                 colors.append(self.colormap[class_name])
+                attributes.append(attribute)
 
             rr.set_time_seconds("timestamp", timestamp)
             rr.log(
@@ -299,7 +316,9 @@ class NuscenesVisualizer:
                     class_ids=class_ids,
                     fill_mode=rr.components.FillMode.MajorWireframe,
                     colors=colors,
-                    radii=0.1)
+                    radii=0.1,
+                    labels=attributes,
+                    show_labels=self.show_attributes)
             )
 
         return class_to_id
@@ -375,7 +394,7 @@ class NuscenesVisualizer:
         bbox_rotation_correction = Rotation.from_euler("x", rot_x).as_matrix()
         return bbox_rotation_correction,
 
-    def _get_point_colors(self,annotations,instance_classes, ego_pose, points):
+    def _get_point_colors(self, annotations, instance_classes, ego_pose, points):
         """
         Assigns colors to points based on their belonging to annotated boxes.
         Args:
@@ -386,7 +405,7 @@ class NuscenesVisualizer:
         Returns:
             list: List of colors corresponding to each point.
         """
-        
+
         boxes = []
         box_classes = []
         # Get box attributes
@@ -394,33 +413,42 @@ class NuscenesVisualizer:
             box_center, box_quat = self.transform_to_ego(ann, ego_pose)
             box_size = ann["size"]
             box_size = [box_size[1], box_size[0], box_size[2]]
-            box = nuscenes.Box(center=box_center, size=box_size, orientation=box_quat)
+            box = nuscenes.Box(center=box_center,
+                               size=box_size, orientation=box_quat)
             boxes.append(box)
             box_classes.append(self.classes.index(instance_classes[i]))
 
         # Extract box attributes in a vectorized format
         box_centers = np.array([box.center for box in boxes])  # Mx3
-        box_sizes = np.array([box.wlh for box in boxes]) / 2  # Mx3 (half-extents)
-        box_rotations = np.array([box.rotation_matrix for box in boxes])  # Mx3x3 (inverse rotation matrices)
+        box_sizes = np.array([box.wlh for box in boxes]
+                             ) / 2  # Mx3 (half-extents)
+        # Mx3x3 (inverse rotation matrices)
+        box_rotations = np.array([box.rotation_matrix for box in boxes])
 
         # Translate points to the local coordinates of each box
-        translated_points = points[:, np.newaxis, :] - box_centers[np.newaxis, :, :]  # NxMx3
+        translated_points = points[:, np.newaxis, :] - \
+            box_centers[np.newaxis, :, :]  # NxMx3
 
         # Rotate points into the box's local coordinate system
-        local_points = np.einsum('nmj,mjk->nmk', translated_points, box_rotations)  # NxMx3
+        local_points = np.einsum(
+            'nmj,mjk->nmk', translated_points, box_rotations)  # NxMx3
 
         # Check if points are within the half-extents of each box
-        inside = np.all(np.abs(local_points) <= box_sizes[np.newaxis, :, :], axis=2)  # NxM boolean array
+        # NxM boolean array
+        inside = np.all(np.abs(local_points) <=
+                        box_sizes[np.newaxis, :, :], axis=2)
 
         # Assign classes based on the first box a point belongs to
-        class_labels = np.zeros(len(points), dtype=int)  # Default to class 0 for points outside all boxes
+        # Default to class 0 for points outside all boxes
+        class_labels = np.zeros(len(points), dtype=int)
         for box_idx, box_class in enumerate(box_classes):
             class_labels[inside[:, box_idx]] = box_class
 
         class_labels = [self.classes[int(i)] for i in class_labels]
         colors = [self.colormap[color] for color in class_labels]
         return colors
-    def transform_to_ego(self,annotation, ego_pose_record):
+
+    def transform_to_ego(self, annotation, ego_pose_record):
         """
         Transform a box from the global coordinate system to the ego vehicle coordinate system.
 
@@ -446,7 +474,8 @@ class NuscenesVisualizer:
         quat_in_ego = Quaternion(
             ego_pose_record['rotation']).inverse*Quaternion(annotation['rotation'])
         return center_in_ego, quat_in_ego
-    def nuscene_sensor_names(self,nusc: nuscenes.NuScenes, scene_name: str) -> list[str]:
+
+    def nuscene_sensor_names(self, nusc: nuscenes.NuScenes, scene_name: str) -> list[str]:
         """Return all sensor names in the scene."""
 
         sensor_names = set()

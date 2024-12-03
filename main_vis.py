@@ -19,12 +19,15 @@ def main():
                         help='Threshold for object detection')
     parser.add_argument('--colorize', action='store_true',
                         help='Colorize objects')
+    parser.add_argument('--show_attributes', action='store_true',
+                        help='Show object attributes')
     rr.script_add_args(parser)
     args = parser.parse_args()
     dataset_root = args.data_root
     scene = args.scene
     dataset_version = args.dataset_version
     colorize = args.colorize
+    show_attributes = args.show_attributes
     nusc = nuscenes.NuScenes(version=dataset_version,
                              dataroot=dataset_root, verbose=True)
 
@@ -32,7 +35,8 @@ def main():
     if args.camera_onnx is not None:
         camera_inference = CameraInference(args.camera_onnx, args.threshold)
 
-    nusc_vis = NuscenesVisualizer(nusc, camera_inference, colorize=colorize)
+    nusc_vis = NuscenesVisualizer(
+        nusc, camera_inference, colorize=colorize, show_attributes=show_attributes)
 
     rr.script_setup(args, "rerun_nusc_visualization", default_blueprint=None)
     rr.send_blueprint(nusc_vis.get_blueprint())
