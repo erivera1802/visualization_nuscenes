@@ -17,7 +17,7 @@ logging.basicConfig(level=logging.INFO)
 
 
 class NuscenesVisualizer:
-    def __init__(self, nusc: nuscenes.NuScenes, camera_inference: CameraInference, colorize: bool = False):
+    def __init__(self, nusc: nuscenes.NuScenes, camera_inference: CameraInference, colorize: bool = False, show_attributes: bool = False):
         self.nusc = nusc
         self.camera_inference = camera_inference
         self.cameras = ["CAM_frontleft", "CAM_frontcenter", "CAM_frontright",
@@ -27,6 +27,7 @@ class NuscenesVisualizer:
         self.colormap = get_colormap()
         self.colormap["Other"] = (255, 255, 255)
         self.colorize_points = colorize
+        self.show_attributes = show_attributes
 
     def get_blueprint(self) -> rr.blueprint.Blueprint:
         camera_sensor_names = set()
@@ -316,7 +317,8 @@ class NuscenesVisualizer:
                     fill_mode=rr.components.FillMode.MajorWireframe,
                     colors=colors,
                     radii=0.1,
-                    labels=attributes)
+                    labels=attributes,
+                    show_labels=self.show_attributes)
             )
 
         return class_to_id
