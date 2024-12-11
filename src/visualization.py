@@ -8,7 +8,7 @@ from nuscenes.eval.detection.utils import category_to_detection_name
 from nuscenes.utils.color_map import get_colormap
 import logging
 from tqdm import tqdm
-from src.camera_inference import CameraInference
+#from src.camera_inference import CameraInference
 from scipy.spatial.transform import Rotation
 from pyquaternion import Quaternion
 from nuscenes.utils.color_map import get_colormap
@@ -18,9 +18,12 @@ logging.basicConfig(level=logging.INFO)
 
 
 class NuscenesVisualizer:
-    def __init__(self, nusc: nuscenes.NuScenes, camera_inference: CameraInference, colorize: bool = False, show_attributes: bool = False):
+    def __init__(self, 
+                 nusc: nuscenes.NuScenes, 
+                 #camera_inference: CameraInference, 
+                 colorize: bool = False, show_attributes: bool = False):
         self.nusc = nusc
-        self.camera_inference = camera_inference
+        #self.camera_inference = camera_inference
         self.cameras = ["CAM_frontleft", "CAM_frontcenter", "CAM_frontright",
                         "CAM_rearright", "CAM_rearcenter", "CAM_rearleft"]
         self.classes = ["Other", "Barrier", "Traffic_Cone", "Construction_Barrier", "Construction_Vehicle",
@@ -104,11 +107,11 @@ class NuscenesVisualizer:
 
 
         logging.info("Logging annotations")
-        class_to_id = self._log_annotations_from_json("/home/esteban/data/nuscenes_format/2024_12_06_garchingA9_labeling_002/v1.0-test/pseudo_sample_annotation.json")
+        class_to_id = self._log_annotations_from_json("/Users/estebanrivera/Documents/nuscenes_format/2024_12_06_garchingA9_labeling_002/v1.0-test/pseudo_sample_annotation.json")
 
-        if self.camera_inference is not None:
-            logging.info("Running camera inference")
-            self._camera_onnx_predict(class_to_id, sensors)
+        # if self.camera_inference is not None:
+        #     logging.info("Running camera inference")
+        #     self._camera_onnx_predict(class_to_id, sensors)
 
     def _collect_sample_data(self, first_sample_token: str) -> tuple[dict[float, list[str]], dict[tuple[str, str], list[str]]]:
         annotations: dict[float, list[str]] = {}
@@ -284,40 +287,42 @@ class NuscenesVisualizer:
             annotations = json.load(f)
 
         class_to_id = {}
-        sizes = []
-        centers = []
-        colors = []
-        quaternions = []
-        class_ids = []
-        attributes = []
-        lat_lons = []
-        for annotation in annotations:
-            sample = self.nusc.get("sample", annotation["sample_token"])
+        sample_pseudolabels = self.convert_annotations_to_dict(annotations)
+
+        for token in sample_pseudolabels:
+            sizes = []
+            centers = []
+            colors = []
+            quaternions = []
+            class_ids = []
+            attributes = []
+            lat_lons = []
+            sample = self.nusc.get("sample", token)
             sample_data = self.nusc.get(
-                "sample_data", sample["data"]["LIDAR_TOP"])
+            "sample_data", sample["data"]["LIDAR_TOP"])
             timestamp = sample_data["timestamp"]
             ego_pose = self.nusc.get(
-                "ego_pose", sample_data["ego_pose_token"])
-            centerbox_in_ego, quatbox_in_ego = self.transform_to_ego(
-            annotation, ego_pose)
-            position_lat_lon = utm.to_latlon(
-            annotation["translation"][0], annotation["translation"][1], 32, "N")
-            quaternions.append(rr.Quaternion(
+            "ego_pose", sample_data["ego_pose_token"])
+            for box in sample_pseudolabels[token]:               
+                centerbox_in_ego, quatbox_in_ego = self.transform_to_ego(
+                box, ego_pose)
+                position_lat_lon = utm.to_latlon(
+                box["translation"][0], box["translation"][1], 32, "N")
+                quaternions.append(rr.Quaternion(
                     xyzw=np.roll(quatbox_in_ego.elements, -1)))
-            sizes.append(
-                    tuple([annotation["size"][1], annotation["size"][0], annotation["size"][2]]))
-            centers.append(list(centerbox_in_ego))
-            #colors.append(self.colormap[class_name])
-            #attributes.append(attribute)
-            lat_lons.append(position_lat_lon)
+                sizes.append(
+                    tuple([box["size"][1], box["size"][0], box["size"][2]]))
+                centers.append(list(centerbox_in_ego))
+                #colors.append(self.colormap[class_name])
+                #attributes.append(attribute)
+                lat_lons.append(position_lat_lon)
             rr.set_time_seconds("timestamp", timestamp)
             rr.log(
                 "world/ego_vehicle/pseudo_annotations",
                 rr.Boxes3D(
-                    sizes=[annotation["size"][1], annotation["size"][0], annotation["size"][2]],
-                    centers=list(centerbox_in_ego),
-                    quaternions=rr.Quaternion(
-                    xyzw=np.roll(quatbox_in_ego.elements, -1)),
+                    sizes=sizes,
+                    centers=centers,
+                    quaternions=quaternions,
                     #class_ids=class_ids,
                     fill_mode=rr.components.FillMode.MajorWireframe,
                     #colors=colors,
@@ -613,3 +618,14 @@ class NuscenesVisualizer:
             "CAM_BACK_LEFT": 5,
         }
         return sorted(list(sensor_names), key=lambda sensor_name: ordering.get(sensor_name, float("inf")))
+
+    def convert_annotations_to_dict(self, annotations) -> dict:
+
+        annotations_dict = {}
+        for annotation in annotations:
+            sample_token = annotation["sample_token"]
+            if sample_token not in annotations_dict:
+                annotations_dict[sample_token] = []
+            annotations_dict[sample_token].append(annotation)
+
+        return annotations_dict
