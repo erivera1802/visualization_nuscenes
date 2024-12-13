@@ -29,10 +29,10 @@ class NuscenesVisualizer:
         self.colorize_points = colorize
         self.show_attributes = show_attributes
 
-    def get_blueprint(self) -> rr.blueprint.Blueprint:
+    def get_blueprint(self, scene_name) -> rr.blueprint.Blueprint:
         camera_sensor_names = set()
 
-        scene = self.nusc.scene[0]
+        scene = next(s for s in self.nusc.scene if s["name"] == scene_name)
         sensor_space_views = [
             rrb.Spatial2DView(
                 name=sensor_name,
@@ -79,7 +79,8 @@ class NuscenesVisualizer:
 
     def log_scene(self, scene_name: str) -> None:
         logging.info(f"Logging scene {scene_name}")
-        first_sample_token: str = self.nusc.scene[0]["first_sample_token"]
+        scene = next(s for s in self.nusc.scene if s["name"] == scene_name)
+        first_sample_token: str = scene["first_sample_token"]
         rr.log("world", rr.ViewCoordinates.RIGHT_HAND_Z_UP, static=True)
         logging.info("Collecting sample data")
         annotations: dict[float, list[str]]
