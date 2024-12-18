@@ -2,7 +2,7 @@ from argparse import ArgumentParser
 from nuscenes import nuscenes
 import rerun as rr
 from src.visualization import NuscenesVisualizer
-from src.camera_inference import CameraInference
+# from src.camera_inference import CameraInference
 
 
 def main():
@@ -31,12 +31,15 @@ def main():
     nusc = nuscenes.NuScenes(version=dataset_version,
                              dataroot=dataset_root, verbose=True)
 
-    camera_inference = None
-    if args.camera_onnx is not None:
-        camera_inference = CameraInference(args.camera_onnx, args.threshold)
+    # camera_inference = None
+    # if args.camera_onnx is not None:
+    #     camera_inference = CameraInference(args.camera_onnx, args.threshold)
 
     nusc_vis = NuscenesVisualizer(
-        nusc, camera_inference, colorize=colorize, show_attributes=show_attributes)
+        nusc,
+        data_root=dataset_root, 
+        #camera_inference, 
+        colorize=colorize, show_attributes=show_attributes)
 
     rr.script_setup(args, "rerun_nusc_visualization", default_blueprint=None)
     rr.send_blueprint(nusc_vis.get_blueprint())

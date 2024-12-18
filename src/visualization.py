@@ -19,7 +19,8 @@ logging.basicConfig(level=logging.INFO)
 
 class NuscenesVisualizer:
     def __init__(self, 
-                 nusc: nuscenes.NuScenes, 
+                 nusc: nuscenes.NuScenes,
+                 data_root: str, 
                  #camera_inference: CameraInference, 
                  colorize: bool = False, show_attributes: bool = False):
         self.nusc = nusc
@@ -107,7 +108,7 @@ class NuscenesVisualizer:
 
 
         logging.info("Logging annotations")
-        class_to_id = self._log_annotations_from_json("/Users/estebanrivera/Documents/nuscenes_format/2024_12_06_garchingA9_labeling_002/v1.0-test/pseudo_sample_annotation.json")
+        self._log_pseudo_annotations_from_json()
 
         # if self.camera_inference is not None:
         #     logging.info("Running camera inference")
@@ -281,14 +282,21 @@ class NuscenesVisualizer:
                 rr.log(f"world/ego_vehicle/{sensor_name}/img",
                        rr.EncodedImage(path=data_file_path))
                 
-    def _log_annotations_from_json(self, json_file_path: str) -> None:
-
-        with open(json_file_path, 'r') as f:
-            annotations = json.load(f)
+    def _log_pseudo_annotations_from_json(self) -> None:
+        pseudo_annotations_file_path = Path(self.nusc.dataroot) /"v1.0-test"/"pseudo_sample_annotation.json"
+        pseudo_instances_file_path = Path(self.nusc.dataroot) /"v1.0-test"/"pseudo_instance.json"
+        if not pseudo_annotations_file_path.exists() or not pseudo_instances_file_path.exists():
+            logging.warning("Pseudo annotations or instances file does not exist.")
+            return
+        with open(pseudo_annotations_file_path, 'r') as f:
+            pseudo_annotations = json.load(f)
+        with open(pseudo_instances_file_path, 'r') as f:
+            pseudo_instances = json.load(f) 
+        
 
         class_to_id = {}
-        sample_pseudolabels = self.convert_annotations_to_dict(annotations)
-
+        sample_pseudolabels = self.convert_annotations_to_dict(pseudo_annotations)
+        pseudo_instances = self.convert_instances_to_dict(pseudo_instances)
         for token in sample_pseudolabels:
             sizes = []
             centers = []
@@ -303,7 +311,14 @@ class NuscenesVisualizer:
             timestamp = sample_data["timestamp"]
             ego_pose = self.nusc.get(
             "ego_pose", sample_data["ego_pose_token"])
-            for box in sample_pseudolabels[token]:               
+            for box in sample_pseudolabels[token]:
+                instance_token = box["instance_token"]
+                category_token = pseudo_instances[instance_token]["category_token"]
+                category_name = self.nusc.get("category", category_token)["name"]
+                class_name = category_to_detection_name(category_name)
+                if class_name not in class_to_id.keys():
+                    class_to_id[class_name] = len(class_to_id)
+                class_ids.append(class_to_id[class_name])
                 centerbox_in_ego, quatbox_in_ego = self.transform_to_ego(
                 box, ego_pose)
                 position_lat_lon = utm.to_latlon(
@@ -313,7 +328,7 @@ class NuscenesVisualizer:
                 sizes.append(
                     tuple([box["size"][1], box["size"][0], box["size"][2]]))
                 centers.append(list(centerbox_in_ego))
-                #colors.append(self.colormap[class_name])
+                colors.append(self.colormap[class_name])
                 #attributes.append(attribute)
                 lat_lons.append(position_lat_lon)
             rr.set_time_seconds("timestamp", timestamp)
@@ -323,9 +338,9 @@ class NuscenesVisualizer:
                     sizes=sizes,
                     centers=centers,
                     quaternions=quaternions,
-                    #class_ids=class_ids,
+                    class_ids=class_ids,
                     fill_mode=rr.components.FillMode.MajorWireframe,
-                    #colors=colors,
+                    colors=colors,
                     radii=0.1,
                     #labels=attributes,
                     #show_labels=self.show_attributes
@@ -629,3 +644,12 @@ class NuscenesVisualizer:
             annotations_dict[sample_token].append(annotation)
 
         return annotations_dict
+    
+    def convert_instances_to_dict(self, instances) -> dict:
+
+        instances_dict = {}
+        for instance in instances:
+            token = instance["token"]
+            instances_dict[token] = instance
+
+        return instances_dict
