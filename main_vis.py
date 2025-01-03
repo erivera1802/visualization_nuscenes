@@ -21,6 +21,8 @@ def main():
                         help='Colorize objects')
     parser.add_argument('--show_attributes', action='store_true',
                         help='Show object attributes')
+    parser.add_argument('--show_tracking_id', action='store_true',
+                        help='Show tracking ID')
     rr.script_add_args(parser)
     args = parser.parse_args()
     dataset_root = args.data_root
@@ -28,6 +30,8 @@ def main():
     dataset_version = args.dataset_version
     colorize = args.colorize
     show_attributes = args.show_attributes
+    show_tracking_id = args.show_tracking_id
+
     nusc = nuscenes.NuScenes(version=dataset_version,
                              dataroot=dataset_root, verbose=True)
 
@@ -36,7 +40,7 @@ def main():
         camera_inference = CameraInference(args.camera_onnx, args.threshold)
 
     nusc_vis = NuscenesVisualizer(
-        nusc, camera_inference, colorize=colorize, show_attributes=show_attributes)
+        nusc, camera_inference, colorize=colorize, show_attributes=show_attributes, show_tracking_id=show_tracking_id)
 
     rr.script_setup(args, "rerun_nusc_visualization", default_blueprint=None)
     rr.send_blueprint(nusc_vis.get_blueprint())

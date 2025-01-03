@@ -17,7 +17,8 @@ logging.basicConfig(level=logging.INFO)
 
 
 class NuscenesVisualizer:
-    def __init__(self, nusc: nuscenes.NuScenes, camera_inference: CameraInference, colorize: bool = False, show_attributes: bool = False):
+    def __init__(self, nusc: nuscenes.NuScenes, camera_inference: CameraInference,
+                 colorize: bool = False, show_attributes: bool = False, show_tracking_id: bool = False):
         self.nusc = nusc
         self.camera_inference = camera_inference
         self.cameras = ["CAM_frontleft", "CAM_frontcenter", "CAM_frontright",
@@ -28,6 +29,8 @@ class NuscenesVisualizer:
         self.colormap["Other"] = (255, 255, 255)
         self.colorize_points = colorize
         self.show_attributes = show_attributes
+        self.show_tracking_id = show_tracking_id
+        self.show_labels = show_attributes or show_tracking_id
 
     def get_blueprint(self) -> rr.blueprint.Blueprint:
         camera_sensor_names = set()
@@ -275,13 +278,14 @@ class NuscenesVisualizer:
 
     def _log_annotations(self, annotations: dict[float, list[str]]) -> dict[str, int]:
         class_to_id = {}
+        tracking_ids = {}
         for timestamp, ann_tokens in tqdm(annotations.items()):
             sizes = []
             centers = []
             colors = []
             quaternions = []
             class_ids = []
-            attributes = []
+            text_labels = []
             for ann_token in ann_tokens:
                 ann = self.nusc.get("sample_annotation", ann_token)
                 sample = self.nusc.get("sample", ann["sample_token"])
@@ -290,13 +294,22 @@ class NuscenesVisualizer:
                 ego_pose = self.nusc.get(
                     "ego_pose", sample_data["ego_pose_token"])
                 class_name = category_to_detection_name(ann["category_name"])
-                attribute = self.nusc.get(
-                    'attribute', ann['attribute_tokens'][0])['name']
                 if class_name not in class_to_id.keys():
                     class_to_id[class_name] = len(class_to_id)
                 class_ids.append(class_to_id[class_name])
                 centerbox_in_ego, quatbox_in_ego = self.transform_to_ego(
                     ann, ego_pose)
+                attribute = self.nusc.get(
+                    'attribute', ann['attribute_tokens'][0])['name']
+                instance_token = ann["instance_token"]
+                if instance_token not in tracking_ids.keys():
+                    tracking_ids[instance_token] = len(tracking_ids)
+                text_label = ""
+                if self.show_tracking_id:
+                    text_label = "id: " + \
+                        str(tracking_ids[instance_token]) + ", "
+                if self.show_attributes:
+                    text_label += attribute
                 # quaternions.append(rr.Quaternion(xyzw=np.roll(ann["rotation"], shift=-1)))
                 quaternions.append(rr.Quaternion(
                     xyzw=np.roll(quatbox_in_ego.elements, -1)))
@@ -304,7 +317,7 @@ class NuscenesVisualizer:
                     tuple([ann["size"][1], ann["size"][0], ann["size"][2]]))
                 centers.append(list(centerbox_in_ego))
                 colors.append(self.colormap[class_name])
-                attributes.append(attribute)
+                text_labels.append(text_label)
 
             rr.set_time_seconds("timestamp", timestamp)
             rr.log(
@@ -317,8 +330,8 @@ class NuscenesVisualizer:
                     fill_mode=rr.components.FillMode.MajorWireframe,
                     colors=colors,
                     radii=0.1,
-                    labels=attributes,
-                    show_labels=self.show_attributes)
+                    labels=text_labels,
+                    show_labels=self.show_labels)
             )
 
         return class_to_id
