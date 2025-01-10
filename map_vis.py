@@ -1,9 +1,7 @@
 from argparse import ArgumentParser
-from nuscenes import nuscenes
 import rerun as rr
 import os
-from src.visualization import NuscenesVisualizer, mapVisualizer
-# from src.camera_inference import CameraInference
+from src.visualization import mapVisualizer
 
 
 def main():
@@ -18,18 +16,14 @@ def main():
     rr.script_setup(args, "rerun_nusc_visualization", default_blueprint=None)
     dataset_root = args.data_root
     dataset_version = args.dataset_version
-    nusc_vis = mapVisualizer(
+    map_vis = mapVisualizer(
     data_root=dataset_root)
-    rr.send_blueprint(nusc_vis.get_blueprint())
+    rr.send_blueprint(map_vis.get_blueprint())
     
     
     for scene in os.listdir(dataset_root):
-        try:
-            nusc = nuscenes.NuScenes(version=dataset_version,
-                                dataroot=os.path.join(dataset_root,scene), verbose=True)
-        except:
-            continue
-        nusc_vis.log_ego_pose(scene, nusc)
+        ego_pose_json = os.path.join(dataset_root,scene,dataset_version,"ego_pose.json")
+        map_vis.log_ego_pose_json(ego_pose_json)
     rr.script_teardown(args)
 
 

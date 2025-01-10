@@ -641,3 +641,23 @@ class mapVisualizer:
                 rr.GeoLineStrings(lat_lon=ego_trajectory_lat_lon,
                                   radii=rr.Radius.ui_points(3.0), colors=(0,101,189)),
             )
+    
+    def log_ego_pose_json(self,ego_pose_json) -> None:
+        ego_trajectory_lat_lon = []
+        try:
+            with open(ego_pose_json, 'r') as f:
+            
+                scene_ego_pose= json.load(f)
+        except:
+            return
+        for ego_pose in scene_ego_pose:
+            position_lat_lon = utm.to_latlon(
+                ego_pose["translation"][0], ego_pose["translation"][1], 32, "N")
+            ego_trajectory_lat_lon.append(position_lat_lon)
+        rr.set_time_seconds(timeline="timestamp",seconds=0.0)
+        scene_name = ego_pose_json.split("/")[-3]
+        rr.log(
+                f"world/ego_vehicle/trajectory/{scene_name}",
+                rr.GeoLineStrings(lat_lon=ego_trajectory_lat_lon,
+                                  radii=rr.Radius.ui_points(6.0), colors=(0,101,189)),
+            )
