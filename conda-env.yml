@@ -12,6 +12,7 @@ dependencies:
   - pip:
       - -e /Users/estebanrivera/Work/EDGAR/nuscenes-devkit
       - utm==0.7.0
+      - mgrs==1.5.0
       - numpy==1.23.5
       - rerun-sdk==0.20
      # - onnxruntime-gpu==1.18.1

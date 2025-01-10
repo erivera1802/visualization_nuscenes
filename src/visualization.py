@@ -13,6 +13,7 @@ from scipy.spatial.transform import Rotation
 from pyquaternion import Quaternion
 from nuscenes.utils.color_map import get_colormap
 import utm
+import mgrs
 import json
 logging.basicConfig(level=logging.INFO)
 
@@ -239,8 +240,17 @@ class NuscenesVisualizer:
                 "name"] for instance in instances]
             ego_pose = self.nusc.get(
                 "ego_pose", sample_data["ego_pose_token"])
-            position_lat_lon = utm.to_latlon(
+            try:
+                position_lat_lon = utm.to_latlon(
                 ego_pose["translation"][0], ego_pose["translation"][1], 32, "N")
+            except:
+                m = mgrs.MGRS()
+                zone = "32U"
+                square_id = "PU"
+                easting = int(ego_pose["translation"][0])  # Ensure this is an integer
+                northing = int(ego_pose["translation"][1])  # Ensure this is an integer
+                mgrs_string = f"{zone}{square_id}{int(easting):05d}{int(northing):05d}"
+                position_lat_lon = mgrs.MGRS().toLatLon(mgrs_string)
             ego_trajectory_lat_lon.append(position_lat_lon)
             sensor_name = sample_data["channel"]
             data_file_path = Path(self.nusc.dataroot) / sample_data["filename"]
@@ -321,8 +331,17 @@ class NuscenesVisualizer:
                 class_ids.append(class_to_id[class_name])
                 centerbox_in_ego, quatbox_in_ego = self.transform_to_ego(
                 box, ego_pose)
-                position_lat_lon = utm.to_latlon(
-                box["translation"][0], box["translation"][1], 32, "N")
+                try:
+                    position_lat_lon = utm.to_latlon(
+                    box["translation"][0], box["translation"][1], 32, "N")
+                except:
+                    m = mgrs.MGRS()
+                    zone = "32U"
+                    square_id = "PU"
+                    easting = int(ego_pose["translation"][0])  # Ensure this is an integer
+                    northing = int(ego_pose["translation"][1])  # Ensure this is an integer
+                    mgrs_string = f"{zone}{square_id}{int(easting):05d}{int(northing):05d}"
+                    position_lat_lon = mgrs.MGRS().toLatLon(mgrs_string)
                 quaternions.append(rr.Quaternion(
                     xyzw=np.roll(quatbox_in_ego.elements, -1)))
                 sizes.append(
@@ -370,6 +389,17 @@ class NuscenesVisualizer:
                     ann, ego_pose)
                 position_lat_lon = utm.to_latlon(
                 ann["translation"][0], ann["translation"][1], 32, "N")
+                try:
+                    position_lat_lon = utm.to_latlon(
+                ann["translation"][0], ann["translation"][1], 32, "N")
+                except:
+                    m = mgrs.MGRS()
+                    zone = "32U"
+                    square_id = "PU"
+                    easting = int(ann["translation"][0])  # Ensure this is an integer
+                    northing = int(ann["translation"][1])  # Ensure this is an integer
+                    mgrs_string = f"{zone}{square_id}{int(easting):05d}{int(northing):05d}"
+                    position_lat_lon = mgrs.MGRS().toLatLon(mgrs_string)
                 # quaternions.append(rr.Quaternion(xyzw=np.roll(ann["rotation"], shift=-1)))
                 quaternions.append(rr.Quaternion(
                     xyzw=np.roll(quatbox_in_ego.elements, -1)))
