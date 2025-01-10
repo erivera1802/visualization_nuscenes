@@ -599,3 +599,45 @@ class NuscenesVisualizer:
             instances_dict[token] = instance
 
         return instances_dict
+    
+class mapVisualizer:
+    def __init__(self, 
+                    data_root: str):
+            #self.camera_inference = camera_inference
+            self.cameras = ["CAM_frontleft", "CAM_frontcenter", "CAM_frontright",
+                            "CAM_rearright", "CAM_rearcenter", "CAM_rearleft"]
+            self.classes = ["Other", "Barrier", "Traffic_Cone", "Construction_Barrier", "Construction_Vehicle",
+                            "Truck", "Bus", "Trailer", "Car", "Pedestrian", "Motorcycle", "Bicycle", "Scooter", "Tram"]
+            self.colormap = get_colormap()
+            self.colormap["Other"] = (255, 255, 255)
+
+    def get_blueprint(self) -> rr.blueprint.Blueprint:
+        blueprint = rrb.Blueprint(
+                        rrb.MapView(
+                            origin="/world/ego_vehicle",
+                            name="MapView",
+                            zoom=rrb.archetypes.MapZoom(30.0),
+                            background=rrb.archetypes.MapBackground(
+                                rrb.components.MapProvider.OpenStreetMap),
+                        )
+        )
+        return blueprint
+    def log_ego_pose(self, scene_name: str, nusc) -> None:
+        scene = next(s for s in nusc.scene if s["name"] == scene_name)
+        ego_trajectory_lat_lon = []
+
+        sample = nusc.get("sample", scene["first_sample_token"])
+        sample_data = nusc.get("sample_data", sample["data"]["LIDAR_TOP"])
+        while sample["next"] != "":
+            sample = nusc.get("sample", sample["next"])
+            sample_data = nusc.get("sample_data", sample["data"]["LIDAR_TOP"])
+            ego_pose = nusc.get("ego_pose", sample_data["ego_pose_token"])
+            position_lat_lon = utm.to_latlon(
+                ego_pose["translation"][0], ego_pose["translation"][1], 32, "N")
+            ego_trajectory_lat_lon.append(position_lat_lon)
+        rr.set_time_seconds(timeline="timestamp",seconds=0.0)
+        rr.log(
+                f"world/ego_vehicle/trajectory/{scene_name}",
+                rr.GeoLineStrings(lat_lon=ego_trajectory_lat_lon,
+                                  radii=rr.Radius.ui_points(3.0), colors=(0,101,189)),
+            )
