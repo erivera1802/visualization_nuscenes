@@ -49,7 +49,7 @@ def main():
         )
 
     rr.script_setup(args, "rerun_nusc_visualization", default_blueprint=None)
-    rr.send_blueprint(nusc_vis.get_blueprint())
+    rr.send_blueprint(nusc_vis.get_blueprint(scene))
     nusc_vis.log_scene(scene)
 
     rr.script_teardown(args)
