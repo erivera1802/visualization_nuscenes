@@ -8,19 +8,27 @@ from nuscenes.eval.detection.utils import category_to_detection_name
 from nuscenes.utils.color_map import get_colormap
 import logging
 from tqdm import tqdm
-from src.camera_inference import CameraInference
+#from src.camera_inference import CameraInference
 from scipy.spatial.transform import Rotation
 from pyquaternion import Quaternion
 from nuscenes.utils.color_map import get_colormap
 import utm
+import mgrs
+import json
 logging.basicConfig(level=logging.INFO)
 
 
 class NuscenesVisualizer:
-    def __init__(self, nusc: nuscenes.NuScenes, camera_inference: CameraInference,
-                 colorize: bool = False, show_attributes: bool = False, show_tracking_id: bool = False):
+    def __init__(self, 
+                 nusc: nuscenes.NuScenes,
+                 data_root: str, 
+                 #camera_inference: CameraInference, 
+                 colorize: bool = False, 
+                 show_attributes: bool = False,
+                 show_tracking_id: bool = False
+                 ):
         self.nusc = nusc
-        self.camera_inference = camera_inference
+        #self.camera_inference = camera_inference
         self.cameras = ["CAM_frontleft", "CAM_frontcenter", "CAM_frontright",
                         "CAM_rearright", "CAM_rearcenter", "CAM_rearleft"]
         self.classes = ["Other", "Barrier", "Traffic_Cone", "Construction_Barrier", "Construction_Vehicle",
@@ -31,6 +39,9 @@ class NuscenesVisualizer:
         self.show_attributes = show_attributes
         self.show_tracking_id = show_tracking_id
         self.show_labels = show_attributes or show_tracking_id
+        self.mgrs = mgrs.MGRS()
+        self.zone = "32U"
+        self.square_id = "PU"
 
     def get_blueprint(self) -> rr.blueprint.Blueprint:
         camera_sensor_names = set()
@@ -104,9 +115,13 @@ class NuscenesVisualizer:
         logging.info("Logging annotations")
         class_to_id = self._log_annotations(annotations)
 
-        if self.camera_inference is not None:
-            logging.info("Running camera inference")
-            self._camera_onnx_predict(class_to_id, sensors)
+
+        logging.info("Logging annotations")
+        self._log_pseudo_annotations_from_json()
+
+        # if self.camera_inference is not None:
+        #     logging.info("Running camera inference")
+        #     self._camera_onnx_predict(class_to_id, sensors)
 
     def _collect_sample_data(self, first_sample_token: str) -> tuple[dict[float, list[str]], dict[tuple[str, str], list[str]]]:
         annotations: dict[float, list[str]] = {}
@@ -214,7 +229,7 @@ class NuscenesVisualizer:
 
         cmap = matplotlib.colormaps["coolwarm"]
         norm = matplotlib.colors.Normalize(
-            vmin=0.0,
+            vmin=-50,
             vmax=150.0,
         )
         norm_heigth = matplotlib.colors.Normalize(
@@ -233,8 +248,11 @@ class NuscenesVisualizer:
                 "name"] for instance in instances]
             ego_pose = self.nusc.get(
                 "ego_pose", sample_data["ego_pose_token"])
-            position_lat_lon = utm.to_latlon(
+            try:
+                position_lat_lon = utm.to_latlon(
                 ego_pose["translation"][0], ego_pose["translation"][1], 32, "N")
+            except:
+                position_lat_lon = self.transform_to_mgrs(ego_pose["translation"][0], ego_pose["translation"][1])
             ego_trajectory_lat_lon.append(position_lat_lon)
             sensor_name = sample_data["channel"]
             data_file_path = Path(self.nusc.dataroot) / sample_data["filename"]
@@ -254,14 +272,28 @@ class NuscenesVisualizer:
                    )
             rr.log(f"world/ego_vehicle/",
                    rr.GeoPoints(lat_lon=position_lat_lon, radii=rr.Radius.ui_points(
-                       8.0), colors=0xFF0000FF),
+                       8.0), colors=(0,101,189)),
                    )
             rr.log(
                 "world/ego_vehicle/trajectory",
                 rr.GeoLineStrings(lat_lon=ego_trajectory_lat_lon,
-                                  radii=rr.Radius.ui_points(1.0), colors=0xFF0000FF),
+                                  radii=rr.Radius.ui_points(1.0), colors=(0,101,189)),
             )
-
+    def transform_to_mgrs(self,x_coordinate: float, y_coordinate: float):
+        """
+        Transforms given x and y coordinates to MGRS (Military Grid Reference System) coordinates and converts them to latitude and longitude.
+        Args:
+            x_coordinate (float): The x coordinate (easting) to be transformed.
+            y_coordinate (float): The y coordinate (northing) to be transformed.
+        Returns:
+            tuple: A tuple containing the latitude and longitude corresponding to the given MGRS coordinates.
+        """
+        easting = int(x_coordinate)  # Ensure this is an integer
+        northing = int(y_coordinate)  # Ensure this is an integer
+        mgrs_string = f"{self.zone}{self.square_id}{int(easting):05d}{int(northing):05d}"
+        position_lat_lon = mgrs.MGRS().toLatLon(mgrs_string)
+        return position_lat_lon
+    
     def _log_camera(self, sensors: dict[tuple[str, str], list[str]]) -> None:
         samples = []
         for sensor_name, sensor_modality in sensors.keys():
@@ -275,7 +307,71 @@ class NuscenesVisualizer:
                 rr.set_time_seconds("timestamp", sample_data["timestamp"])
                 rr.log(f"world/ego_vehicle/{sensor_name}/img",
                        rr.EncodedImage(path=data_file_path))
+                
+    def _log_pseudo_annotations_from_json(self) -> None:
+        pseudo_annotations_file_path = Path(self.nusc.dataroot) /"v1.0-test"/"pseudo_sample_annotation.json"
+        pseudo_instances_file_path = Path(self.nusc.dataroot) /"v1.0-test"/"pseudo_instance.json"
+        if not pseudo_annotations_file_path.exists() or not pseudo_instances_file_path.exists():
+            logging.warning("Pseudo annotations or instances file does not exist.")
+            return
+        with open(pseudo_annotations_file_path, 'r') as f:
+            pseudo_annotations = json.load(f)
+        with open(pseudo_instances_file_path, 'r') as f:
+            pseudo_instances = json.load(f) 
+        
 
+        class_to_id = {}
+        sample_pseudolabels = self.convert_annotations_to_dict(pseudo_annotations)
+        pseudo_instances = self.convert_instances_to_dict(pseudo_instances)
+        for token in sample_pseudolabels:
+            sizes = []
+            centers = []
+            colors = []
+            quaternions = []
+            class_ids = []
+            attributes = []
+            lat_lons = []
+            sample = self.nusc.get("sample", token)
+            sample_data = self.nusc.get(
+            "sample_data", sample["data"]["LIDAR_TOP"])
+            timestamp = sample_data["timestamp"]
+            ego_pose = self.nusc.get(
+            "ego_pose", sample_data["ego_pose_token"])
+            for box in sample_pseudolabels[token]:
+                instance_token = box["instance_token"]
+                category_token = pseudo_instances[instance_token]["category_token"]
+                category_name = self.nusc.get("category", category_token)["name"]
+                class_name = category_to_detection_name(category_name)
+                if class_name not in class_to_id.keys():
+                    class_to_id[class_name] = len(class_to_id)
+                class_ids.append(class_to_id[class_name])
+                centerbox_in_ego, quatbox_in_ego = self.transform_to_ego(
+                box, ego_pose)
+                try:
+                    position_lat_lon = utm.to_latlon(
+                    box["translation"][0], box["translation"][1], 32, "N")
+                except:
+                    position_lat_lon = self.transform_to_mgrs(box["translation"][0], box["translation"][1])
+                quaternions.append(rr.Quaternion(
+                    xyzw=np.roll(quatbox_in_ego.elements, -1)))
+                sizes.append(
+                    tuple([box["size"][1], box["size"][0], box["size"][2]]))
+                centers.append(list(centerbox_in_ego))
+                colors.append(self.colormap[class_name])
+                lat_lons.append(position_lat_lon)
+            rr.set_time_seconds("timestamp", timestamp)
+            rr.log(
+                "world/ego_vehicle/pseudo_annotations",
+                rr.Boxes3D(
+                    sizes=sizes,
+                    centers=centers,
+                    quaternions=quaternions,
+                    class_ids=class_ids,
+                    fill_mode=rr.components.FillMode.MajorWireframe,
+                    colors=colors,
+                    radii=0.1,
+                    )
+            )
     def _log_annotations(self, annotations: dict[float, list[str]]) -> dict[str, int]:
         class_to_id = {}
         tracking_ids = {}
@@ -286,6 +382,8 @@ class NuscenesVisualizer:
             quaternions = []
             class_ids = []
             text_labels = []
+            attributes = []
+            lat_lons = []
             for ann_token in ann_tokens:
                 ann = self.nusc.get("sample_annotation", ann_token)
                 sample = self.nusc.get("sample", ann["sample_token"])
@@ -310,6 +408,13 @@ class NuscenesVisualizer:
                         str(tracking_ids[instance_token]) + ", "
                 if self.show_attributes:
                     text_label += attribute
+                # position_lat_lon = utm.to_latlon(
+                # ann["translation"][0], ann["translation"][1], 32, "N")
+                try:
+                    position_lat_lon = utm.to_latlon(
+                ann["translation"][0], ann["translation"][1], 32, "N")
+                except:
+                    position_lat_lon = self.transform_to_mgrs(ann["translation"][0], ann["translation"][1])
                 # quaternions.append(rr.Quaternion(xyzw=np.roll(ann["rotation"], shift=-1)))
                 quaternions.append(rr.Quaternion(
                     xyzw=np.roll(quatbox_in_ego.elements, -1)))
@@ -319,6 +424,8 @@ class NuscenesVisualizer:
                 colors.append(self.colormap[class_name])
                 text_labels.append(text_label)
 
+                attributes.append(attribute)
+                lat_lons.append(position_lat_lon)
             rr.set_time_seconds("timestamp", timestamp)
             rr.log(
                 "world/ego_vehicle/nu_annotations",
@@ -333,6 +440,10 @@ class NuscenesVisualizer:
                     labels=text_labels,
                     show_labels=self.show_labels)
             )
+            rr.log(f"world/ego_vehicle/map_annotations",
+                   rr.GeoPoints(lat_lon=lat_lons, radii=rr.Radius.ui_points(
+                       4.0), colors=colors),
+                   )
 
         return class_to_id
 
@@ -515,3 +626,23 @@ class NuscenesVisualizer:
             "CAM_BACK_LEFT": 5,
         }
         return sorted(list(sensor_names), key=lambda sensor_name: ordering.get(sensor_name, float("inf")))
+
+    def convert_annotations_to_dict(self, annotations) -> dict:
+
+        annotations_dict = {}
+        for annotation in annotations:
+            sample_token = annotation["sample_token"]
+            if sample_token not in annotations_dict:
+                annotations_dict[sample_token] = []
+            annotations_dict[sample_token].append(annotation)
+
+        return annotations_dict
+    
+    def convert_instances_to_dict(self, instances) -> dict:
+
+        instances_dict = {}
+        for instance in instances:
+            token = instance["token"]
+            instances_dict[token] = instance
+
+        return instances_dict
