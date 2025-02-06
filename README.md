@@ -18,7 +18,9 @@ Arguments:
 - `dataset_version` : dataset version to load (eg. *v1.0-trainval*)
 - `camera_onnx` : path to the ONNX model to run on the camera images (optional)
 - `threshold` : detection threshold for the ONNX model (default: *0.2*)
-- `colorize`: Colorize bounding boxes according to object class. It is slow and takes about 1 second per pointcloud
+- `colorize`: colorize bounding boxes according to object class. It is slow and takes about 1 second per pointcloud
+- `show_attributes`: shows the annotation attributes of the instance
+- `show_tracking_id`: shows a unique ID for every object in the order of its appearance
 
 ## Example
 Lidar pointcloud + annotations
