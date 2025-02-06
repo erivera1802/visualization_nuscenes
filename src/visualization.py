@@ -13,6 +13,7 @@ from scipy.spatial.transform import Rotation
 from pyquaternion import Quaternion
 from nuscenes.utils.color_map import get_colormap
 import utm
+import mgrs
 import json
 logging.basicConfig(level=logging.INFO)
 
@@ -33,6 +34,9 @@ class NuscenesVisualizer:
         self.colormap["Other"] = (255, 255, 255)
         self.colorize_points = colorize
         self.show_attributes = show_attributes
+        self.mgrs = mgrs.MGRS()
+        self.zone = "32U"
+        self.square_id = "PU"
 
     def get_blueprint(self) -> rr.blueprint.Blueprint:
         camera_sensor_names = set()
@@ -239,8 +243,11 @@ class NuscenesVisualizer:
                 "name"] for instance in instances]
             ego_pose = self.nusc.get(
                 "ego_pose", sample_data["ego_pose_token"])
-            position_lat_lon = utm.to_latlon(
+            try:
+                position_lat_lon = utm.to_latlon(
                 ego_pose["translation"][0], ego_pose["translation"][1], 32, "N")
+            except:
+                position_lat_lon = self.transform_to_mgrs(ego_pose["translation"][0], ego_pose["translation"][1])
             ego_trajectory_lat_lon.append(position_lat_lon)
             sensor_name = sample_data["channel"]
             data_file_path = Path(self.nusc.dataroot) / sample_data["filename"]
@@ -267,7 +274,21 @@ class NuscenesVisualizer:
                 rr.GeoLineStrings(lat_lon=ego_trajectory_lat_lon,
                                   radii=rr.Radius.ui_points(1.0), colors=(0,101,189)),
             )
-
+    def transform_to_mgrs(self,x_coordinate: float, y_coordinate: float):
+        """
+        Transforms given x and y coordinates to MGRS (Military Grid Reference System) coordinates and converts them to latitude and longitude.
+        Args:
+            x_coordinate (float): The x coordinate (easting) to be transformed.
+            y_coordinate (float): The y coordinate (northing) to be transformed.
+        Returns:
+            tuple: A tuple containing the latitude and longitude corresponding to the given MGRS coordinates.
+        """
+        easting = int(x_coordinate)  # Ensure this is an integer
+        northing = int(y_coordinate)  # Ensure this is an integer
+        mgrs_string = f"{self.zone}{self.square_id}{int(easting):05d}{int(northing):05d}"
+        position_lat_lon = mgrs.MGRS().toLatLon(mgrs_string)
+        return position_lat_lon
+    
     def _log_camera(self, sensors: dict[tuple[str, str], list[str]]) -> None:
         samples = []
         for sensor_name, sensor_modality in sensors.keys():
@@ -321,8 +342,11 @@ class NuscenesVisualizer:
                 class_ids.append(class_to_id[class_name])
                 centerbox_in_ego, quatbox_in_ego = self.transform_to_ego(
                 box, ego_pose)
-                position_lat_lon = utm.to_latlon(
-                box["translation"][0], box["translation"][1], 32, "N")
+                try:
+                    position_lat_lon = utm.to_latlon(
+                    box["translation"][0], box["translation"][1], 32, "N")
+                except:
+                    position_lat_lon = self.transform_to_mgrs(box["translation"][0], box["translation"][1])
                 quaternions.append(rr.Quaternion(
                     xyzw=np.roll(quatbox_in_ego.elements, -1)))
                 sizes.append(
@@ -370,6 +394,11 @@ class NuscenesVisualizer:
                     ann, ego_pose)
                 position_lat_lon = utm.to_latlon(
                 ann["translation"][0], ann["translation"][1], 32, "N")
+                try:
+                    position_lat_lon = utm.to_latlon(
+                ann["translation"][0], ann["translation"][1], 32, "N")
+                except:
+                    position_lat_lon = self.transform_to_mgrs(ann["translation"][0], ann["translation"][1])
                 # quaternions.append(rr.Quaternion(xyzw=np.roll(ann["rotation"], shift=-1)))
                 quaternions.append(rr.Quaternion(
                     xyzw=np.roll(quatbox_in_ego.elements, -1)))
