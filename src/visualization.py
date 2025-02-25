@@ -88,6 +88,7 @@ class NuscenesVisualizer:
                 row_shares=[4, 2],
             ),
             rrb.TimePanel(state="collapsed"),
+            #rrb.TimePanel(state="expanded"),
         )
         return blueprint
 
@@ -398,8 +399,11 @@ class NuscenesVisualizer:
                 class_ids.append(class_to_id[class_name])
                 centerbox_in_ego, quatbox_in_ego = self.transform_to_ego(
                     ann, ego_pose)
-                attribute = self.nusc.get(
-                    'attribute', ann['attribute_tokens'][0])['name']
+                if "attribute_tokens" in ann.keys() and len(ann["attribute_tokens"]) > 0:
+                    attribute = self.nusc.get(
+                        'attribute', ann['attribute_tokens'][0])['name']
+                else:
+                    attribute = ""
                 instance_token = ann["instance_token"]
                 if instance_token not in tracking_ids.keys():
                     tracking_ids[instance_token] = len(tracking_ids)
