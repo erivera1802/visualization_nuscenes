@@ -2,6 +2,7 @@ from argparse import ArgumentParser
 import rerun as rr
 import os
 from src.visualization import mapVisualizer
+from nuscenes import NuScenes
 
 
 def main():
@@ -20,10 +21,12 @@ def main():
     data_root=dataset_root)
     rr.send_blueprint(map_vis.get_blueprint())
     
-    
-    for scene in os.listdir(dataset_root):
-        ego_pose_json = os.path.join(dataset_root,scene,dataset_version,"ego_pose.json")
-        map_vis.log_ego_pose_json(ego_pose_json)
+    nusc = NuScenes(version=dataset_version, dataroot=dataset_root)
+    for scene in nusc.scene:
+        scene_token = scene['token']
+        scene_name = scene['name']
+        print(f"Processing scene: {scene_name} (token: {scene_token})")
+        map_vis.log_ego_pose(scene_name=scene_name,nusc=nusc)
     rr.script_teardown(args)
 
 

@@ -664,7 +664,7 @@ class mapVisualizer:
                         rrb.MapView(
                             origin="/world/ego_vehicle",
                             name="MapView",
-                            zoom=rrb.archetypes.MapZoom(30.0),
+                            zoom=rrb.archetypes.MapZoom(12.0),
                             background=rrb.archetypes.MapBackground(
                                 rrb.components.MapProvider.OpenStreetMap),
                         )
