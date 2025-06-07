@@ -87,7 +87,7 @@ class NuscenesVisualizer:
                 rrb.Grid(*sensor_space_views),
                 row_shares=[4, 2],
             ),
-            rrb.TimePanel(state="collapsed"),
+            rrb.TimePanel(state="expanded"),
         )
         return blueprint
 
