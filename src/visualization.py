@@ -224,7 +224,6 @@ class NuscenesVisualizer:
         Returns:
             None
         """
-        
         samples = []
         ego_trajectory_lat_lon = []
         for sensor_name, sensor_modality in sensors.keys():
