@@ -113,7 +113,7 @@ class NuscenesVisualizer:
         self._log_lidar(sensors, first_sample_token)
 
         logging.info("Logging camera images")
-        self._log_camera(sensors)
+        self._log_camera(sensors, first_sample_token)
 
         logging.info("Logging annotations")
         class_to_id = self._log_annotations(annotations)
@@ -224,6 +224,7 @@ class NuscenesVisualizer:
         Returns:
             None
         """
+        
         samples = []
         ego_trajectory_lat_lon = []
         for sensor_name, sensor_modality in sensors.keys():
@@ -242,9 +243,8 @@ class NuscenesVisualizer:
         first_sample = self.nusc.get("sample", first_sample_token)
         first_lidar_sample_data_token = first_sample["data"]["LIDAR_TOP"]
         sample_data = self.nusc.get("sample_data", first_lidar_sample_data_token)
-
+        pbar = tqdm(total=0, dynamic_ncols=True)
         while sample_data["next"] != "":
-            print(sample_data["token"])
             sample = self.nusc.get("sample", sample_data["sample_token"])
             if sample_data["sensor_modality"] != "lidar":
                 raise Exception(f"Unexpected sensor modality: {sample_data['sensor_modality']}")
@@ -279,19 +279,20 @@ class NuscenesVisualizer:
                 colors = cmap(norm(distances))
             rr.set_time_seconds("timestamp", sample_data["timestamp"])
             rr.log(f"world/ego_vehicle/{sensor_name}",
-                   rr.Points3D(points, radii=rr.Radius.ui_points(
-                       1.0),colors=colors),
-                   )
+                rr.Points3D(points, radii=rr.Radius.ui_points(
+                    1.0),colors=colors),
+                )
             rr.log(f"world/ego_vehicle/",
-                   rr.GeoPoints(lat_lon=position_lat_lon, radii=rr.Radius.ui_points(
-                       8.0), colors=(0,101,189)),
-                   )
+                rr.GeoPoints(lat_lon=position_lat_lon, radii=rr.Radius.ui_points(
+                    8.0), colors=(0,101,189)),
+                )
             rr.log(
                 "world/ego_vehicle/trajectory",
                 rr.GeoLineStrings(lat_lon=ego_trajectory_lat_lon,
-                                  radii=rr.Radius.ui_points(1.0), colors=(0,101,189)),
+                                radii=rr.Radius.ui_points(1.0), colors=(0,101,189)),
             )
             sample_data = self.nusc.get("sample_data", sample_data["next"])
+            pbar.update(1)
         # for sample_data_token in tqdm(samples):
         #     sample_data = self.nusc.get("sample_data", sample_data_token)
         #     sample = self.nusc.get("sample", sample_data["sample_token"])
@@ -349,20 +350,33 @@ class NuscenesVisualizer:
         position_lat_lon = mgrs.MGRS().toLatLon(mgrs_string)
         return position_lat_lon
     
-    def _log_camera(self, sensors: dict[tuple[str, str], list[str]]) -> None:
+    def _log_camera(self, sensors: dict[tuple[str, str], list[str]], first_sample_token: str) -> None:
         samples = []
         for sensor_name, sensor_modality in sensors.keys():
             if sensor_modality == "camera":
-                samples.extend(sensors[(sensor_name, sensor_modality)])
-        for sample_data_token in tqdm(samples):
-            sample_data = self.nusc.get("sample_data", sample_data_token)
-            sensor_name = sample_data["channel"]
-            data_file_path = Path(self.nusc.dataroot) / sample_data["filename"]
-            if data_file_path.exists():
-                rr.set_time_seconds("timestamp", sample_data["timestamp"])
-                rr.log(f"world/ego_vehicle/{sensor_name}/img",
-                       rr.EncodedImage(path=data_file_path))
-                
+        
+                first_sample = self.nusc.get("sample", first_sample_token)
+                first_camera_sample_data_token = first_sample["data"][sensor_name]
+                sample_data = self.nusc.get("sample_data", first_camera_sample_data_token)
+                print(f"Processing {sensor_name}")
+                pbar = tqdm(total=0, dynamic_ncols=True)
+                while sample_data["next"] != "":
+                    sample = self.nusc.get("sample", sample_data["sample_token"])
+                    if sample_data["sensor_modality"] != "camera":
+                        raise Exception(f"Unexpected sensor modality: {sample_data['sensor_modality']}")
+                    if not sample_data["is_key_frame"] and not self.sweeps:
+                        sample_data = self.nusc.get("sample_data", sample_data["next"])
+                        continue
+                    #sample_data = self.nusc.get("sample_data", sample_data_token)
+                    sensor_name = sample_data["channel"]
+                    data_file_path = Path(self.nusc.dataroot) / sample_data["filename"]
+                    if data_file_path.exists():
+                        rr.set_time_seconds("timestamp", sample_data["timestamp"])
+                        rr.log(f"world/ego_vehicle/{sensor_name}/img",
+                            rr.EncodedImage(path=data_file_path))
+                    sample_data = self.nusc.get("sample_data", sample_data["next"])
+                    pbar.update(1)
+                pbar.close()
     def _log_pseudo_annotations_from_json(self) -> None:
         pseudo_annotations_file_path = Path(self.nusc.dataroot) /"v1.0-test"/"pseudo_sample_annotation.json"
         pseudo_instances_file_path = Path(self.nusc.dataroot) /"v1.0-test"/"pseudo_instance.json"
