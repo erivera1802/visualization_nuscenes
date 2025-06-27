@@ -31,6 +31,8 @@ class NuscenesVisualizer:
         #self.camera_inference = camera_inference
         self.cameras = ["CAM_frontleft", "CAM_frontcenter", "CAM_frontright",
                         "CAM_rearright", "CAM_rearcenter", "CAM_rearleft"]
+        #self.cameras = ["CAM_FRONT_LEFT", "CAM_FRONT", "CAM_FRONT_RIGHT",
+        #                    "CAM_BACK_RIGHT", "CAM_BACK", "CAM_BACK_LEFT"]
         self.classes = ["Other", "Barrier", "Traffic_Cone", "Construction_Barrier", "Construction_Vehicle",
                         "Truck", "Bus", "Trailer", "Car", "Pedestrian", "Motorcycle", "Bicycle", "Scooter", "Tram"]
         self.colormap = get_colormap()
@@ -65,6 +67,9 @@ class NuscenesVisualizer:
                         name="3D",
                         origin="/world/ego_vehicle",
                         # Set the image plane distance to 5m for all camera visualizations.
+                        background =[255,255,255],
+                        line_grid= rrb.archetypes.LineGrid3D(
+            visible=False),
                         defaults=[rr.components.ImagePlaneDistance(5.0)],
                         # TODO(#6670): Can't specify rr.components.FillMode.MajorWireframe right now, need to use batch type instead.
                         overrides={
@@ -87,8 +92,8 @@ class NuscenesVisualizer:
                 rrb.Grid(*sensor_space_views),
                 row_shares=[4, 2],
             ),
-            rrb.TimePanel(state="collapsed"),
-            #rrb.TimePanel(state="expanded"),
+            #rrb.TimePanel(state="collapsed"),
+            rrb.TimePanel(state="expanded"),
         )
         return blueprint
 
@@ -402,8 +407,9 @@ class NuscenesVisualizer:
                 if "attribute_tokens" in ann.keys() and len(ann["attribute_tokens"]) > 0:
                     attribute = self.nusc.get(
                         'attribute', ann['attribute_tokens'][0])['name']
+                    attribute = ann["category_name"]
                 else:
-                    attribute = ""
+                    attribute = ann["category_name"]
                 instance_token = ann["instance_token"]
                 if instance_token not in tracking_ids.keys():
                     tracking_ids[instance_token] = len(tracking_ids)
@@ -426,7 +432,10 @@ class NuscenesVisualizer:
                 sizes.append(
                     tuple([ann["size"][1], ann["size"][0], ann["size"][2]]))
                 centers.append(list(centerbox_in_ego))
-                colors.append(self.colormap[class_name])
+                if class_name is not None:
+                    colors.append(self.colormap[ann["category_name"]])
+                else:
+                    colors.append(self.colormap["Other"])
                 text_labels.append(text_label)
 
                 attributes.append(attribute)
@@ -658,6 +667,8 @@ class mapVisualizer:
             #self.camera_inference = camera_inference
             self.cameras = ["CAM_frontleft", "CAM_frontcenter", "CAM_frontright",
                             "CAM_rearright", "CAM_rearcenter", "CAM_rearleft"]
+            self.cameras = ["CAM_FRONT_LEFT", "CAM_FRONT", "CAM_FRONT_RIGHT",
+                            "CAM_BACK_RIGHT", "CAM_BACK", "CAM_BACK_LEFT"]
             self.classes = ["Other", "Barrier", "Traffic_Cone", "Construction_Barrier", "Construction_Vehicle",
                             "Truck", "Bus", "Trailer", "Car", "Pedestrian", "Motorcycle", "Bicycle", "Scooter", "Tram"]
             self.colormap = get_colormap()
