@@ -245,17 +245,19 @@ class NuscenesVisualizer:
             vmin=0.0,
             vmax=3.0,
         )
-        first_sample = self.nusc.get("sample", first_sample_token)
-        first_lidar_sample_data_token = first_sample["data"]["LIDAR_TOP"]
-        sample_data = self.nusc.get("sample_data", first_lidar_sample_data_token)
+        sample = self.nusc.get("sample", first_sample_token)
+        lidar_sample_data_token = sample["data"]["LIDAR_TOP"]
+        sample_data = self.nusc.get("sample_data", lidar_sample_data_token)
         pbar = tqdm(total=0, dynamic_ncols=True)
         while True:
-            sample = self.nusc.get("sample", sample_data["sample_token"])
-            print(sample_data["token"])
             if sample_data["sensor_modality"] != "lidar":
                 raise Exception(f"Unexpected sensor modality: {sample_data['sensor_modality']}")
             if not sample_data["is_key_frame"] and not self.sweeps:
+                if sample_data["next"] == "":
+                    pbar.close()
+                    break
                 sample_data = self.nusc.get("sample_data", sample_data["next"])
+                sample = self.nusc.get("sample", sample_data["sample_token"])
                 continue
             samples.append(sample_data["token"])
             annotations = [self.nusc.get(
@@ -301,6 +303,7 @@ class NuscenesVisualizer:
                 pbar.close()
                 break
             sample_data = self.nusc.get("sample_data", sample_data["next"])
+            sample = self.nusc.get("sample", sample_data["sample_token"])
             pbar.update(1)
         # for sample_data_token in tqdm(samples):
         #     sample_data = self.nusc.get("sample_data", sample_data_token)
@@ -369,11 +372,14 @@ class NuscenesVisualizer:
                 sample_data = self.nusc.get("sample_data", first_camera_sample_data_token)
                 print(f"Processing {sensor_name}")
                 pbar = tqdm(total=0, dynamic_ncols=True)
-                while sample_data["next"] != "":
+                while True:
                     sample = self.nusc.get("sample", sample_data["sample_token"])
                     if sample_data["sensor_modality"] != "camera":
                         raise Exception(f"Unexpected sensor modality: {sample_data['sensor_modality']}")
                     if not sample_data["is_key_frame"] and not self.sweeps:
+                        if sample_data["next"] == "":
+                            pbar.close()
+                            break
                         sample_data = self.nusc.get("sample_data", sample_data["next"])
                         continue
                     #sample_data = self.nusc.get("sample_data", sample_data_token)
@@ -383,6 +389,8 @@ class NuscenesVisualizer:
                         rr.set_time_seconds("timestamp", sample_data["timestamp"])
                         rr.log(f"world/ego_vehicle/{sensor_name}/img",
                             rr.EncodedImage(path=data_file_path))
+                    if sample_data["next"] == "":
+                        break
                     sample_data = self.nusc.get("sample_data", sample_data["next"])
                     pbar.update(1)
                 pbar.close()
