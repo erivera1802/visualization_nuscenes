@@ -249,8 +249,9 @@ class NuscenesVisualizer:
         first_lidar_sample_data_token = first_sample["data"]["LIDAR_TOP"]
         sample_data = self.nusc.get("sample_data", first_lidar_sample_data_token)
         pbar = tqdm(total=0, dynamic_ncols=True)
-        while sample_data["next"] != "":
+        while True:
             sample = self.nusc.get("sample", sample_data["sample_token"])
+            print(sample_data["token"])
             if sample_data["sensor_modality"] != "lidar":
                 raise Exception(f"Unexpected sensor modality: {sample_data['sensor_modality']}")
             if not sample_data["is_key_frame"] and not self.sweeps:
@@ -296,6 +297,9 @@ class NuscenesVisualizer:
                 rr.GeoLineStrings(lat_lon=ego_trajectory_lat_lon,
                                 radii=rr.Radius.ui_points(1.0), colors=(0,101,189)),
             )
+            if sample_data["next"] == "":
+                pbar.close()
+                break
             sample_data = self.nusc.get("sample_data", sample_data["next"])
             pbar.update(1)
         # for sample_data_token in tqdm(samples):
