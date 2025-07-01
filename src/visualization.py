@@ -25,12 +25,13 @@ class NuscenesVisualizer:
                  #camera_inference: CameraInference, 
                  colorize: bool = False, 
                  show_attributes: bool = False,
-                 show_tracking_id: bool = False
+                 show_tracking_id: bool = False,
+                 sweeps: bool = False,
                  ):
         self.nusc = nusc
         #self.camera_inference = camera_inference
-        self.cameras = ["CAM_frontleft", "CAM_frontcenter", "CAM_frontright",
-                        "CAM_rearright", "CAM_rearcenter", "CAM_rearleft"]
+        self.cameras = ["CAM_FRONT_LEFT", "CAM_FRONT", "CAM_FRONT_RIGHT",
+                           "CAM_BACK_RIGHT", "CAM_BACK", "CAM_BACK_LEFT"]
         self.classes = ["Other", "Barrier", "Traffic_Cone", "Construction_Barrier", "Construction_Vehicle",
                         "Truck", "Bus", "Trailer", "Car", "Pedestrian", "Motorcycle", "Bicycle", "Scooter", "Tram"]
         self.colormap = get_colormap()
@@ -38,6 +39,7 @@ class NuscenesVisualizer:
         self.colorize_points = colorize
         self.show_attributes = show_attributes
         self.show_tracking_id = show_tracking_id
+        self.sweeps = sweeps
         self.show_labels = show_attributes or show_tracking_id
         self.mgrs = mgrs.MGRS()
         self.zone = "32U"
@@ -65,6 +67,9 @@ class NuscenesVisualizer:
                         name="3D",
                         origin="/world/ego_vehicle",
                         # Set the image plane distance to 5m for all camera visualizations.
+                        background =[0,0,0],
+                        line_grid= rrb.archetypes.LineGrid3D(
+            visible=False),
                         defaults=[rr.components.ImagePlaneDistance(5.0)],
                         # TODO(#6670): Can't specify rr.components.FillMode.MajorWireframe right now, need to use batch type instead.
                         overrides={
@@ -87,6 +92,7 @@ class NuscenesVisualizer:
                 rrb.Grid(*sensor_space_views),
                 row_shares=[4, 2],
             ),
+            #rrb.TimePanel(state="collapsed"),
             rrb.TimePanel(state="expanded"),
         )
         return blueprint
@@ -108,10 +114,10 @@ class NuscenesVisualizer:
         self._log_sensor_calibration(sensors)
 
         logging.info("Logging LIDAR pointcloud")
-        self._log_lidar(sensors)
+        self._log_lidar(sensors, first_sample_token)
 
         logging.info("Logging camera images")
-        self._log_camera(sensors)
+        self._log_camera(sensors, first_sample_token)
 
         logging.info("Logging annotations")
         class_to_id = self._log_annotations(annotations)
@@ -208,7 +214,7 @@ class NuscenesVisualizer:
                     static=True,
                 )
 
-    def _log_lidar(self, sensors: dict[tuple[str, str], list[str]]) -> None:
+    def _log_lidar(self, sensors: dict[tuple[str, str], list[str]], first_sample_token: str) -> None:
         """
         Logs LiDAR data from the given sensors.
 
@@ -237,10 +243,21 @@ class NuscenesVisualizer:
             vmin=0.0,
             vmax=3.0,
         )
-
-        for sample_data_token in tqdm(samples):
-            sample_data = self.nusc.get("sample_data", sample_data_token)
-            sample = self.nusc.get("sample", sample_data["sample_token"])
+        sample = self.nusc.get("sample", first_sample_token)
+        lidar_sample_data_token = sample["data"]["LIDAR_TOP"]
+        sample_data = self.nusc.get("sample_data", lidar_sample_data_token)
+        pbar = tqdm(total=0, dynamic_ncols=True)
+        while True:
+            if sample_data["sensor_modality"] != "lidar":
+                raise Exception(f"Unexpected sensor modality: {sample_data['sensor_modality']}")
+            if not sample_data["is_key_frame"] and not self.sweeps:
+                if sample_data["next"] == "":
+                    pbar.close()
+                    break
+                sample_data = self.nusc.get("sample_data", sample_data["next"])
+                sample = self.nusc.get("sample", sample_data["sample_token"])
+                continue
+            samples.append(sample_data["token"])
             annotations = [self.nusc.get(
                 "sample_annotation", ann_token) for ann_token in sample["anns"]]
             instances = [self.nusc.get(
@@ -268,18 +285,26 @@ class NuscenesVisualizer:
                 colors = cmap(norm(distances))
             rr.set_time_seconds("timestamp", sample_data["timestamp"])
             rr.log(f"world/ego_vehicle/{sensor_name}",
-                   rr.Points3D(points, radii=rr.Radius.ui_points(
-                       1.0), colors=colors),
-                   )
+                rr.Points3D(points, radii=rr.Radius.ui_points(
+                    1.0),colors=colors),
+                )
             rr.log(f"world/ego_vehicle/",
-                   rr.GeoPoints(lat_lon=position_lat_lon, radii=rr.Radius.ui_points(
-                       8.0), colors=(0,101,189)),
-                   )
+                rr.GeoPoints(lat_lon=position_lat_lon, radii=rr.Radius.ui_points(
+                    8.0), colors=(0,101,189)),
+                )
             rr.log(
                 "world/ego_vehicle/trajectory",
                 rr.GeoLineStrings(lat_lon=ego_trajectory_lat_lon,
-                                  radii=rr.Radius.ui_points(1.0), colors=(0,101,189)),
+                                radii=rr.Radius.ui_points(1.0), colors=(0,101,189)),
             )
+            if sample_data["next"] == "":
+                pbar.close()
+                break
+            sample_data = self.nusc.get("sample_data", sample_data["next"])
+            sample = self.nusc.get("sample", sample_data["sample_token"])
+            pbar.update(1)
+        pbar.close()
+
     def transform_to_mgrs(self,x_coordinate: float, y_coordinate: float):
         """
         Transforms given x and y coordinates to MGRS (Military Grid Reference System) coordinates and converts them to latitude and longitude.
@@ -295,20 +320,38 @@ class NuscenesVisualizer:
         position_lat_lon = mgrs.MGRS().toLatLon(mgrs_string)
         return position_lat_lon
     
-    def _log_camera(self, sensors: dict[tuple[str, str], list[str]]) -> None:
+    def _log_camera(self, sensors: dict[tuple[str, str], list[str]], first_sample_token: str) -> None:
         samples = []
         for sensor_name, sensor_modality in sensors.keys():
             if sensor_modality == "camera":
-                samples.extend(sensors[(sensor_name, sensor_modality)])
-        for sample_data_token in tqdm(samples):
-            sample_data = self.nusc.get("sample_data", sample_data_token)
-            sensor_name = sample_data["channel"]
-            data_file_path = Path(self.nusc.dataroot) / sample_data["filename"]
-            if data_file_path.exists():
-                rr.set_time_seconds("timestamp", sample_data["timestamp"])
-                rr.log(f"world/ego_vehicle/{sensor_name}/img",
-                       rr.EncodedImage(path=data_file_path))
-                
+        
+                first_sample = self.nusc.get("sample", first_sample_token)
+                first_camera_sample_data_token = first_sample["data"][sensor_name]
+                sample_data = self.nusc.get("sample_data", first_camera_sample_data_token)
+                print(f"Processing {sensor_name}")
+                pbar = tqdm(total=0, dynamic_ncols=True)
+                while True:
+                    sample = self.nusc.get("sample", sample_data["sample_token"])
+                    if sample_data["sensor_modality"] != "camera":
+                        raise Exception(f"Unexpected sensor modality: {sample_data['sensor_modality']}")
+                    if not sample_data["is_key_frame"] and not self.sweeps:
+                        if sample_data["next"] == "":
+                            pbar.close()
+                            break
+                        sample_data = self.nusc.get("sample_data", sample_data["next"])
+                        continue
+                    #sample_data = self.nusc.get("sample_data", sample_data_token)
+                    sensor_name = sample_data["channel"]
+                    data_file_path = Path(self.nusc.dataroot) / sample_data["filename"]
+                    if data_file_path.exists():
+                        rr.set_time_seconds("timestamp", sample_data["timestamp"])
+                        rr.log(f"world/ego_vehicle/{sensor_name}/img",
+                            rr.EncodedImage(path=data_file_path))
+                    if sample_data["next"] == "":
+                        break
+                    sample_data = self.nusc.get("sample_data", sample_data["next"])
+                    pbar.update(1)
+                pbar.close()
     def _log_pseudo_annotations_from_json(self) -> None:
         pseudo_annotations_file_path = Path(self.nusc.dataroot) /"v1.0-test"/"pseudo_sample_annotation.json"
         pseudo_instances_file_path = Path(self.nusc.dataroot) /"v1.0-test"/"pseudo_instance.json"
@@ -392,14 +435,18 @@ class NuscenesVisualizer:
                     "sample_data", sample["data"]["LIDAR_TOP"])
                 ego_pose = self.nusc.get(
                     "ego_pose", sample_data["ego_pose_token"])
-                class_name = category_to_detection_name(ann["category_name"])
+                class_name = ann["category_name"]
                 if class_name not in class_to_id.keys():
                     class_to_id[class_name] = len(class_to_id)
                 class_ids.append(class_to_id[class_name])
                 centerbox_in_ego, quatbox_in_ego = self.transform_to_ego(
                     ann, ego_pose)
-                attribute = self.nusc.get(
-                    'attribute', ann['attribute_tokens'][0])['name']
+                if "attribute_tokens" in ann.keys() and len(ann["attribute_tokens"]) > 0:
+                    attribute = self.nusc.get(
+                        'attribute', ann['attribute_tokens'][0])['name']
+                    attribute = ann["category_name"]
+                else:
+                    attribute = ann["category_name"]
                 instance_token = ann["instance_token"]
                 if instance_token not in tracking_ids.keys():
                     tracking_ids[instance_token] = len(tracking_ids)
@@ -409,20 +456,20 @@ class NuscenesVisualizer:
                         str(tracking_ids[instance_token]) + ", "
                 if self.show_attributes:
                     text_label += attribute
-                # position_lat_lon = utm.to_latlon(
-                # ann["translation"][0], ann["translation"][1], 32, "N")
                 try:
                     position_lat_lon = utm.to_latlon(
                 ann["translation"][0], ann["translation"][1], 32, "N")
                 except:
                     position_lat_lon = self.transform_to_mgrs(ann["translation"][0], ann["translation"][1])
-                # quaternions.append(rr.Quaternion(xyzw=np.roll(ann["rotation"], shift=-1)))
                 quaternions.append(rr.Quaternion(
                     xyzw=np.roll(quatbox_in_ego.elements, -1)))
                 sizes.append(
                     tuple([ann["size"][1], ann["size"][0], ann["size"][2]]))
                 centers.append(list(centerbox_in_ego))
-                colors.append(self.colormap[class_name])
+                if class_name is not None:
+                    colors.append(self.colormap[ann["category_name"]])
+                else:
+                    colors.append(self.colormap["Other"])
                 text_labels.append(text_label)
 
                 attributes.append(attribute)
@@ -652,8 +699,8 @@ class mapVisualizer:
     def __init__(self, 
                     data_root: str):
             #self.camera_inference = camera_inference
-            self.cameras = ["CAM_frontleft", "CAM_frontcenter", "CAM_frontright",
-                            "CAM_rearright", "CAM_rearcenter", "CAM_rearleft"]
+            self.cameras = ["CAM_FRONT_LEFT", "CAM_FRONT", "CAM_FRONT_RIGHT",
+                            "CAM_BACK_RIGHT", "CAM_BACK", "CAM_BACK_LEFT"]
             self.classes = ["Other", "Barrier", "Traffic_Cone", "Construction_Barrier", "Construction_Vehicle",
                             "Truck", "Bus", "Trailer", "Car", "Pedestrian", "Motorcycle", "Bicycle", "Scooter", "Tram"]
             self.colormap = get_colormap()

@@ -23,6 +23,8 @@ def main():
                         help='Show object attributes')
     parser.add_argument('--show_tracking_id', action='store_true',
                         help='Show tracking ID')
+    parser.add_argument('--sweeps', action='store_true',
+                        help='True if you want to visualize sweeps')
     rr.script_add_args(parser)
     args = parser.parse_args()
     dataset_root = args.data_root
@@ -31,6 +33,7 @@ def main():
     colorize = args.colorize
     show_attributes = args.show_attributes
     show_tracking_id = args.show_tracking_id
+    sweeps = args.sweeps
 
     nusc = nuscenes.NuScenes(version=dataset_version,
                              dataroot=dataset_root, verbose=True)
@@ -45,7 +48,8 @@ def main():
         #camera_inference, 
         colorize=colorize, 
         show_attributes=show_attributes,
-        show_tracking_id=show_tracking_id
+        show_tracking_id=show_tracking_id,
+        sweeps=sweeps
         )
 
     rr.script_setup(args, "rerun_nusc_visualization", default_blueprint=None)
