@@ -30,10 +30,8 @@ class NuscenesVisualizer:
                  ):
         self.nusc = nusc
         #self.camera_inference = camera_inference
-        self.cameras = ["CAM_frontleft", "CAM_frontcenter", "CAM_frontright",
-                        "CAM_rearright", "CAM_rearcenter", "CAM_rearleft"]
-        #self.cameras = ["CAM_FRONT_LEFT", "CAM_FRONT", "CAM_FRONT_RIGHT",
-        #                    "CAM_BACK_RIGHT", "CAM_BACK", "CAM_BACK_LEFT"]
+        self.cameras = ["CAM_FRONT_LEFT", "CAM_FRONT", "CAM_FRONT_RIGHT",
+                           "CAM_BACK_RIGHT", "CAM_BACK", "CAM_BACK_LEFT"]
         self.classes = ["Other", "Barrier", "Traffic_Cone", "Construction_Barrier", "Construction_Vehicle",
                         "Truck", "Bus", "Trailer", "Car", "Pedestrian", "Motorcycle", "Bicycle", "Scooter", "Tram"]
         self.colormap = get_colormap()
@@ -69,7 +67,7 @@ class NuscenesVisualizer:
                         name="3D",
                         origin="/world/ego_vehicle",
                         # Set the image plane distance to 5m for all camera visualizations.
-                        background =[255,255,255],
+                        background =[0,0,0],
                         line_grid= rrb.archetypes.LineGrid3D(
             visible=False),
                         defaults=[rr.components.ImagePlaneDistance(5.0)],
@@ -305,48 +303,8 @@ class NuscenesVisualizer:
             sample_data = self.nusc.get("sample_data", sample_data["next"])
             sample = self.nusc.get("sample", sample_data["sample_token"])
             pbar.update(1)
-        # for sample_data_token in tqdm(samples):
-        #     sample_data = self.nusc.get("sample_data", sample_data_token)
-        #     sample = self.nusc.get("sample", sample_data["sample_token"])
-        #     annotations = [self.nusc.get(
-        #         "sample_annotation", ann_token) for ann_token in sample["anns"]]
-        #     instances = [self.nusc.get(
-        #         "instance", ann["instance_token"]) for ann in annotations]
-        #     instance_classes = [self.nusc.get("category", instance["category_token"])[
-        #         "name"] for instance in instances]
-        #     ego_pose = self.nusc.get(
-        #         "ego_pose", sample_data["ego_pose_token"])
-        #     try:
-        #         position_lat_lon = utm.to_latlon(
-        #         ego_pose["translation"][0], ego_pose["translation"][1], 32, "N")
-        #     except:
-        #         position_lat_lon = self.transform_to_mgrs(ego_pose["translation"][0], ego_pose["translation"][1])
-        #     ego_trajectory_lat_lon.append(position_lat_lon)
-        #     sensor_name = sample_data["channel"]
-        #     data_file_path = Path(self.nusc.dataroot) / sample_data["filename"]
-        #     pointcloud = nuscenes.LidarPointCloud.from_file(
-        #         str(data_file_path))
-        #     points = pointcloud.points[:3].T
-        #     distances = np.linalg.norm(points, axis=1)
-        #     if self.colorize_points:
-        #         colors = self._get_point_colors(
-        #             annotations, instance_classes, ego_pose, points)
-        #     else:
-        #         colors = cmap(norm(distances))
-        #     rr.set_time_seconds("timestamp", sample_data["timestamp"])
-        #     rr.log(f"world/ego_vehicle/{sensor_name}",
-        #            rr.Points3D(points, radii=rr.Radius.ui_points(
-        #                1.0), colors=colors),
-        #            )
-        #     rr.log(f"world/ego_vehicle/",
-        #            rr.GeoPoints(lat_lon=position_lat_lon, radii=rr.Radius.ui_points(
-        #                8.0), colors=(0,101,189)),
-        #            )
-        #     rr.log(
-        #         "world/ego_vehicle/trajectory",
-        #         rr.GeoLineStrings(lat_lon=ego_trajectory_lat_lon,
-        #                           radii=rr.Radius.ui_points(1.0), colors=(0,101,189)),
-        #     )
+        pbar.close()
+
     def transform_to_mgrs(self,x_coordinate: float, y_coordinate: float):
         """
         Transforms given x and y coordinates to MGRS (Military Grid Reference System) coordinates and converts them to latitude and longitude.
@@ -498,14 +456,11 @@ class NuscenesVisualizer:
                         str(tracking_ids[instance_token]) + ", "
                 if self.show_attributes:
                     text_label += attribute
-                # position_lat_lon = utm.to_latlon(
-                # ann["translation"][0], ann["translation"][1], 32, "N")
                 try:
                     position_lat_lon = utm.to_latlon(
                 ann["translation"][0], ann["translation"][1], 32, "N")
                 except:
                     position_lat_lon = self.transform_to_mgrs(ann["translation"][0], ann["translation"][1])
-                # quaternions.append(rr.Quaternion(xyzw=np.roll(ann["rotation"], shift=-1)))
                 quaternions.append(rr.Quaternion(
                     xyzw=np.roll(quatbox_in_ego.elements, -1)))
                 sizes.append(
@@ -744,8 +699,6 @@ class mapVisualizer:
     def __init__(self, 
                     data_root: str):
             #self.camera_inference = camera_inference
-            self.cameras = ["CAM_frontleft", "CAM_frontcenter", "CAM_frontright",
-                            "CAM_rearright", "CAM_rearcenter", "CAM_rearleft"]
             self.cameras = ["CAM_FRONT_LEFT", "CAM_FRONT", "CAM_FRONT_RIGHT",
                             "CAM_BACK_RIGHT", "CAM_BACK", "CAM_BACK_LEFT"]
             self.classes = ["Other", "Barrier", "Traffic_Cone", "Construction_Barrier", "Construction_Vehicle",
