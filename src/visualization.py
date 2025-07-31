@@ -122,6 +122,8 @@ class NuscenesVisualizer:
         logging.info("Logging annotations")
         class_to_id = self._log_annotations(annotations)
 
+        logging.info("Logging inference results")
+        self.log_json_inference("test", scene_name)
 
         logging.info("Logging annotations")
         self._log_pseudo_annotations_from_json()
@@ -482,7 +484,7 @@ class NuscenesVisualizer:
                     centers=centers,
                     quaternions=quaternions,
                     class_ids=class_ids,
-                    fill_mode=rr.components.FillMode.MajorWireframe,
+                    fill_mode=rr.components.FillMode.Solid,
                     colors=colors,
                     radii=0.1,
                     labels=text_labels,
@@ -494,7 +496,77 @@ class NuscenesVisualizer:
                    )
 
         return class_to_id
+    def log_json_inference(self, inference_result: str, scene: str) -> None:
+        with open('results_nusc.json', 'r') as file:
+            data = json.load(file)
+        for sample_token in tqdm(data["results"].keys()):
+            sizes = []
+            centers = []
+            colors = []
+            quaternions = []
+            class_ids = []
+            text_labels = []
+            attributes = []
+            lat_lons = []
+            sample = self.nusc.get("sample", sample_token)
+            sample_scene = self.nusc.get("scene", sample["scene_token"])
+            print(sample_scene["name"],scene)
+            if sample_scene["name"] != scene:
+                continue
+            sample_data = self.nusc.get(
+                    "sample_data", sample["data"]["LIDAR_TOP"])
+            timestamp = sample_data["timestamp"]
+            boxes = data["results"][sample_token]
+            ego_pose = self.nusc.get(
+                    "ego_pose", sample_data["ego_pose_token"])
+            for box in boxes:
+                class_name = box["detection_name"]
+                # TODO: Add score
+                text_label = str(box["detection_score"])
+                centerbox_in_ego, quatbox_in_ego = self.transform_to_ego(
+                    box, ego_pose)
+                if box["attribute_name"]!="" or box["attribute_name"] is not None:
+                    attribute = box["attribute_name"]
+                else:
+                    attribute = box["detection_name"]
+                if self.show_attributes:
+                    text_label += str(attribute)
+                try:
+                    position_lat_lon = utm.to_latlon(
+                box["translation"][0], box["translation"][1], 32, "N")
+                except:
+                    position_lat_lon = self.transform_to_mgrs(box["translation"][0], box["translation"][1])
+                quaternions.append(rr.Quaternion(
+                    xyzw=np.roll(quatbox_in_ego.elements, -1)))
+                sizes.append(
+                    tuple([box["size"][1], box["size"][0], box["size"][2]]))
+                centers.append(list(centerbox_in_ego))
+                if class_name is not None:
+                    colors.append(self.colormap["Other"])
+                else:
+                    colors.append(self.colormap["Other"])
+                text_labels.append(text_label)
 
+                attributes.append(attribute)
+                lat_lons.append(position_lat_lon)
+            rr.set_time_seconds("timestamp", timestamp)
+            rr.log(
+                "world/ego_vehicle/inference_results",
+                rr.Boxes3D(
+                    sizes=sizes,
+                    centers=centers,
+                    quaternions=quaternions,
+                    class_ids=class_ids,
+                    fill_mode=rr.components.FillMode.DenseWireframe,
+                    colors=colors,
+                    radii=0.1,
+                    labels=text_labels,
+                    show_labels=self.show_labels)
+            )
+            rr.log(f"world/ego_vehicle/map_annotations",
+                   rr.GeoPoints(lat_lon=lat_lons, radii=rr.Radius.ui_points(
+                       4.0), colors=colors),
+                   )
     def _camera_onnx_predict(self, class_to_id: dict[str, int], sensors: dict[tuple[str, str], list[str]]) -> None:
         class_to_id = {class_name.lower().strip(
         ): class_id for class_name, class_id in class_to_id.items()}
