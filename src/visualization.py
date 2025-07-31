@@ -27,6 +27,8 @@ class NuscenesVisualizer:
                  show_attributes: bool = False,
                  show_tracking_id: bool = False,
                  sweeps: bool = False,
+                 threshold: float = 0.35,
+                 results_file: str = None,
                  ):
         self.nusc = nusc
         #self.camera_inference = camera_inference
@@ -34,6 +36,21 @@ class NuscenesVisualizer:
                            "CAM_BACK_RIGHT", "CAM_BACK", "CAM_BACK_LEFT"]
         self.classes = ["Other", "Barrier", "Traffic_Cone", "Construction_Barrier", "Construction_Vehicle",
                         "Truck", "Bus", "Trailer", "Car", "Pedestrian", "Motorcycle", "Bicycle", "Scooter", "Tram"]
+        self.reverse_mapping = {
+            "car":"vehicle.car",
+            "bus":"vehicle.bus.rigid",
+            "bicycle":"vehicle.bicycle",
+            "motorcycle":"vehicle.motorcycle",
+            "pedestrian":"human.pedestrian.adult",
+            "truck":"vehicle.truck",
+            "trailer":"vehicle.trailer",
+            "tram":"vehicle.tram",
+            "construction_vehicle":"vehicle.construction",
+            "traffic_cone":"movable_object.trafficcone",
+            "barrier":"movable_object.barrier",
+            "construction_barrier":"movable_object.barrier",
+            "other":"movable_object.other"
+        }
         self.colormap = get_colormap()
         self.colormap["Other"] = (255, 255, 255)
         self.colorize_points = colorize
@@ -44,6 +61,8 @@ class NuscenesVisualizer:
         self.mgrs = mgrs.MGRS()
         self.zone = "32U"
         self.square_id = "PU"
+        self.threshold = threshold
+        self.results_file = results_file
 
     def get_blueprint(self, scene_name) -> rr.blueprint.Blueprint:
         camera_sensor_names = set()
@@ -122,8 +141,9 @@ class NuscenesVisualizer:
         logging.info("Logging annotations")
         class_to_id = self._log_annotations(annotations)
 
-        logging.info("Logging inference results")
-        self.log_json_inference("test", scene_name)
+        if self.results_file is not None:
+            logging.info(f"Logging results from {self.results_file}")
+            self.log_json_inference(self.results_file, scene_name)
 
         logging.info("Logging annotations")
         self._log_pseudo_annotations_from_json()
@@ -496,8 +516,8 @@ class NuscenesVisualizer:
                    )
 
         return class_to_id
-    def log_json_inference(self, inference_result: str, scene: str) -> None:
-        with open('results_nusc.json', 'r') as file:
+    def log_json_inference(self, inference_result_file: str, scene: str) -> None:
+        with open(inference_result_file, 'r') as file:
             data = json.load(file)
         for sample_token in tqdm(data["results"].keys()):
             sizes = []
@@ -510,7 +530,6 @@ class NuscenesVisualizer:
             lat_lons = []
             sample = self.nusc.get("sample", sample_token)
             sample_scene = self.nusc.get("scene", sample["scene_token"])
-            print(sample_scene["name"],scene)
             if sample_scene["name"] != scene:
                 continue
             sample_data = self.nusc.get(
@@ -521,16 +540,15 @@ class NuscenesVisualizer:
                     "ego_pose", sample_data["ego_pose_token"])
             for box in boxes:
                 class_name = box["detection_name"]
-                # TODO: Add score
-                text_label = str(box["detection_score"])
+                if float(box["detection_score"])< self.threshold:
+                    continue
+                text_label = f"{box['detection_score']:.2f}"
                 centerbox_in_ego, quatbox_in_ego = self.transform_to_ego(
                     box, ego_pose)
                 if box["attribute_name"]!="" or box["attribute_name"] is not None:
                     attribute = box["attribute_name"]
                 else:
                     attribute = box["detection_name"]
-                if self.show_attributes:
-                    text_label += str(attribute)
                 try:
                     position_lat_lon = utm.to_latlon(
                 box["translation"][0], box["translation"][1], 32, "N")
@@ -542,7 +560,7 @@ class NuscenesVisualizer:
                     tuple([box["size"][1], box["size"][0], box["size"][2]]))
                 centers.append(list(centerbox_in_ego))
                 if class_name is not None:
-                    colors.append(self.colormap["Other"])
+                    colors.append(self.colormap[self.reverse_mapping[class_name]])
                 else:
                     colors.append(self.colormap["Other"])
                 text_labels.append(text_label)
@@ -561,7 +579,7 @@ class NuscenesVisualizer:
                     colors=colors,
                     radii=0.1,
                     labels=text_labels,
-                    show_labels=self.show_labels)
+                    show_labels=True)
             )
             rr.log(f"world/ego_vehicle/map_annotations",
                    rr.GeoPoints(lat_lon=lat_lons, radii=rr.Radius.ui_points(
