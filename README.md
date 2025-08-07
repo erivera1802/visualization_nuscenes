@@ -10,7 +10,7 @@ We use a modified version of the nuscenes-devkit, which you can download here: h
 
 ## Usage
 
-`python main_vis --data_root <data_root> --scene <scene> --dataset_version <dataset_version> --camera_onnx <camera_onnx> --threshold <threshold> --colorize`
+`python main_vis --data_root <data_root> --scene <scene> --dataset_version <dataset_version> --threshold <threshold>`
 
 Arguments:
 - `data_root` : path to a fold3r that contains the visualizable data in nuScenes format (to convert the EDGAR rosbags to nuScenes use: [edgar2nuscenes](https://gitlab.lrz.de/av2.0/data/edgar2nuscenes))
@@ -21,6 +21,7 @@ Arguments:
 - `colorize`: colorize bounding boxes according to object class. It is slow and takes about 1 second per pointcloud
 - `show_attributes`: shows the annotation attributes of the instance
 - `show_tracking_id`: shows a unique ID for every object in the order of its appearance
+- `results_path`: Path to the json file with results in nuscenes format to visualize
 
 ## Example
 Lidar pointcloud + annotations
