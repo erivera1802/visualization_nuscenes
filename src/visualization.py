@@ -75,8 +75,8 @@ class NuscenesVisualizer:
                 origin=f"world/ego_vehicle/{sensor_name}/img",
                 contents=["$origin/**", "world/anns"],
                 # TODO(#6670): Can't specify rr.components.FillMode.MajorWireframe right now, need to use batch type instead.
-                overrides={
-                    "world/anns": [rr.components.FillModeBatch("majorwireframe")]},
+                # overrides={
+                #     "world/anns": [rr.components.FillModeBatch("majorwireframe")]},
             )
             for sensor_name in self.cameras
         ]
@@ -90,10 +90,10 @@ class NuscenesVisualizer:
                         background =[0,0,0],
                         line_grid= rrb.archetypes.LineGrid3D(
             visible=False),
-                        defaults=[rr.components.ImagePlaneDistance(5.0)],
+                        #defaults=[],
                         # TODO(#6670): Can't specify rr.components.FillMode.MajorWireframe right now, need to use batch type instead.
-                        overrides={
-                            "world/anns": [rr.components.FillModeBatch("solid")]},
+                        # overrides={
+                        #     "world/anns": [rr.components.FillMode.MajorWireframe]},
                     ),
                     rrb.Vertical(
                         rrb.TextDocumentView(
