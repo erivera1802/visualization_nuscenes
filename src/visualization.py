@@ -52,6 +52,7 @@ class NuscenesVisualizer:
             "other":"movable_object.other"
         }
         self.colormap = get_colormap()
+        self.colormap["vehicle.tram"] = (173,235,179)
         self.colormap["Other"] = (255, 255, 255)
         self.colorize_points = colorize
         self.show_attributes = show_attributes
