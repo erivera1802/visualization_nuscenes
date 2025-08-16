@@ -15,6 +15,7 @@ from nuscenes.utils.color_map import get_colormap
 import utm
 import mgrs
 import json
+import random
 logging.basicConfig(level=logging.INFO)
 
 
@@ -29,6 +30,7 @@ class NuscenesVisualizer:
                  sweeps: bool = False,
                  threshold: float = 0.35,
                  results_file: str = None,
+                 results_folder: str = None
                  ):
         self.nusc = nusc
         #self.camera_inference = camera_inference
@@ -64,6 +66,7 @@ class NuscenesVisualizer:
         self.square_id = "PU"
         self.threshold = threshold
         self.results_file = results_file
+        self.results_folder = Path(results_folder) if results_folder else None
 
     def get_blueprint(self, scene_name) -> rr.blueprint.Blueprint:
         camera_sensor_names = set()
@@ -145,6 +148,9 @@ class NuscenesVisualizer:
         if self.results_file is not None:
             logging.info(f"Logging results from {self.results_file}")
             self.log_json_inference(self.results_file, scene_name)
+        if self.results_folder is not None and self.results_file is None:
+            logging.info(f"Logging results from {self.results_folder}")
+            self.compare_models(scene=scene_name)
 
         logging.info("Logging annotations")
         self._log_pseudo_annotations_from_json()
@@ -517,9 +523,13 @@ class NuscenesVisualizer:
                    )
 
         return class_to_id
-    def log_json_inference(self, inference_result_file: str, scene: str) -> None:
+    def log_json_inference(self, inference_result_file: str, scene: str, model_name=None) -> None:
         with open(inference_result_file, 'r') as file:
             data = json.load(file)
+        color_model = (random.randint(0, 255), random.randint(0, 255), random.randint(0, 255))
+        if model_name is None:
+            model_name = Path(inference_result_file).stem
+        
         for sample_token in tqdm(data["results"].keys()):
             sizes = []
             centers = []
@@ -560,17 +570,22 @@ class NuscenesVisualizer:
                 sizes.append(
                     tuple([box["size"][1], box["size"][0], box["size"][2]]))
                 centers.append(list(centerbox_in_ego))
-                if class_name is not None:
-                    colors.append(self.colormap[self.reverse_mapping[class_name]])
+                if model_name is None:
+                    if class_name is not None:
+                        colors.append(self.colormap[self.reverse_mapping[class_name]])
+                    else:
+                        colors.append(self.colormap["Other"])
+                    text_labels.append(text_label)
                 else:
-                    colors.append(self.colormap["Other"])
-                text_labels.append(text_label)
+                    
+                    colors.append(color_model)
+                    text_labels.append(f"{model_name}\n{text_label}")
 
                 attributes.append(attribute)
                 lat_lons.append(position_lat_lon)
             rr.set_time_seconds("timestamp", timestamp)
             rr.log(
-                "world/ego_vehicle/inference_results",
+                f"world/ego_vehicle/{model_name}",
                 rr.Boxes3D(
                     sizes=sizes,
                     centers=centers,
@@ -586,6 +601,12 @@ class NuscenesVisualizer:
                    rr.GeoPoints(lat_lon=lat_lons, radii=rr.Radius.ui_points(
                        4.0), colors=colors),
                    )
+            
+    def compare_models(self, scene: str) -> None:
+        for results_file in self.results_folder.glob("*.json"):
+            model_name = results_file.stem
+            self.log_json_inference(results_file, scene, model_name)
+    
     def _camera_onnx_predict(self, class_to_id: dict[str, int], sensors: dict[tuple[str, str], list[str]]) -> None:
         class_to_id = {class_name.lower().strip(
         ): class_id for class_name, class_id in class_to_id.items()}

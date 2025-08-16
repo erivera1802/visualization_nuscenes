@@ -27,6 +27,8 @@ def main():
                         help='True if you want to visualize sweeps')
     parser.add_argument('--results_file', default=None, type=str,
                         help='Path to results file')
+    parser.add_argument('--results_folder', type=str, default=None,
+                        help='Path to folder with results files for comparison')
     
     rr.script_add_args(parser)
     args = parser.parse_args()
@@ -56,7 +58,8 @@ def main():
         show_tracking_id=show_tracking_id,
         sweeps=sweeps,
         threshold=threshold,
-        results_file=results_file
+        results_file=results_file,
+        results_folder=args.results_folder
         )
 
     rr.script_setup(args, "rerun_nusc_visualization", default_blueprint=None)
