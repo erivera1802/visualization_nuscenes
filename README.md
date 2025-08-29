@@ -29,7 +29,3 @@ Lidar pointcloud + annotations
 
 Lidar pointcloud + camera image + monocular model predictions by ONNX
 ![Alt Text](img/rerun_camera.gif)
-
-## Author
-
-This script was developed by **Levi Tempfli**. If you have any questions, issues, or suggestions regarding the code, feel free to reach out at [lev.tempfli@gmail.com](lev.tempfli@gmail.com)
